@@ -16,6 +16,7 @@
 #include "config.h"
 #include "store.h"
 #include "web_page.h"
+#include "factory_settings.h"
 
 static bool restartRequested = false;
 
@@ -766,28 +767,25 @@ static void handleBackup() {
     replyTail = listsTail;  // "palettes" and "presets", one at a time
 }
 
-// Loads a settings file: replaces everything, saves it all (no unsaved edits) and restarts.
-// Checked first: a file that doesn't fit changes nothing.
-static void handleRestore() {
-    JsonDocument d;
-    if (!readBody(d)) return;
-    if ((d["beamled"] | 0) != 1 || !d["presets"].is<JsonArray>() || !d["palettes"].is<JsonArray>()) {
-        reply(400, "text/plain", "not a beamLED settings file");
-        return;
-    }
+// A settings file that doesn't fit: why, else empty
+static String settingsCheck(JsonDocument& d) {
+    if ((d["beamled"] | 0) != 1 || !d["presets"].is<JsonArray>() || !d["palettes"].is<JsonArray>())
+        return "not a beamLED settings file";
     JsonArray pr = d["presets"].as<JsonArray>(), pl = d["palettes"].as<JsonArray>();
-    if (pr.size() < 1 || pr.size() > MAX_PRESETS || pl.size() < 1 || pl.size() > MAX_PALETTES) {
-        reply(400, "text/plain", "1-" + String(MAX_PRESETS) + " presets and 1-" + String(MAX_PALETTES) + " palettes");
-        return;
-    }
+    if (pr.size() < 1 || pr.size() > MAX_PRESETS || pl.size() < 1 || pl.size() > MAX_PALETTES)
+        return "1-" + String(MAX_PRESETS) + " presets and 1-" + String(MAX_PALETTES) + " palettes";
     if (d["layout"].is<JsonObject>()) {
         JsonObject y = d["layout"];
         const int nx = constrain(y["nx"] | (int)layout.nx, 1, MAX_X), ny = constrain(y["ny"] | (int)layout.ny, 1, MAX_Y);
-        if (nx * ny > MAX_LEDS) {
-            reply(400, "text/plain", "at most " + String(MAX_LEDS) + " LEDs");
-            return;
-        }
+        if (nx * ny > MAX_LEDS) return "at most " + String(MAX_LEDS) + " LEDs";
     }
+    return "";
+}
+
+// Replaces everything the file has and saves it all (no unsaved edits). Layout and network only
+// when the file has them.
+static void settingsApply(JsonDocument& d) {
+    JsonArray pr = d["presets"].as<JsonArray>(), pl = d["palettes"].as<JsonArray>();
     // Palettes
     paletteCount = pl.size();
     for (int k = 0; k < paletteCount; k++) {
@@ -912,20 +910,43 @@ static void handleRestore() {
         storeSaveLayout();
     }
     // Network (with the hotspot password)
-    JsonObject n = d["network"];
-    if (n["name"].is<const char*>()) netSettings.name = n["name"].as<const char*>();
-    if (n["fallback"].is<const char*>()) {
-        String s = n["fallback"].as<const char*>();
-        IPAddress ip;
-        if (!s.length()) netSettings.fallbackIp = IPAddress(0, 0, 0, 0);
-        else if (ip.fromString(s)) netSettings.fallbackIp = ip;
+    if (d["network"].is<JsonObject>()) {
+        JsonObject n = d["network"];
+        if (n["name"].is<const char*>()) netSettings.name = n["name"].as<const char*>();
+        if (n["fallback"].is<const char*>()) {
+            String s = n["fallback"].as<const char*>();
+            IPAddress ip;
+            if (!s.length()) netSettings.fallbackIp = IPAddress(0, 0, 0, 0);
+            else if (ip.fromString(s)) netSettings.fallbackIp = ip;
+        }
+        if (n["hotspotPassword"].is<const char*>()) netSettings.apPass = n["hotspotPassword"].as<const char*>();
+        netSave();
     }
-    if (n["hotspotPassword"].is<const char*>()) netSettings.apPass = n["hotspotPassword"].as<const char*>();
-    netSave();
     storeSaveNow();
+}
+
+// Loads a settings file and restarts. Checked first: a file that doesn't fit changes nothing.
+static void handleRestore() {
+    JsonDocument d;
+    if (!readBody(d)) return;
+    const String bad = settingsCheck(d);
+    if (bad.length()) {
+        reply(400, "text/plain", bad);
+        return;
+    }
+    settingsApply(d);
     reply(200, "application/json", "{\"restarting\":true}");
     restartRequested = true;
     restartAt = millis();
+}
+
+// The presets a board starts with: a settings file built in (src/factory_settings.h, made with
+// scripts/make_factory.py from a backup)
+bool webLoadFactory() {
+    JsonDocument d;
+    if (deserializeJson(d, FACTORY_SETTINGS) || settingsCheck(d).length()) return false;
+    settingsApply(d);
+    return true;
 }
 
 // Restart button on the page (it asks first): a normal start, unless the button is held

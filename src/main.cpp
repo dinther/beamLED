@@ -459,7 +459,7 @@ void setup() {
     delay(20);  // let the pull-up settle
     // The button held at power-on: config mode (hotspot and web page only, no Art-Net)
     const bool config = digitalRead(cfg::BUTTON_PIN) == LOW;
-    storeLoad();
+    if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
     effectsInit();
     netBegin(config);

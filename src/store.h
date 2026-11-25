@@ -129,7 +129,7 @@ extern Levels levels;
 extern int8_t paletteLock;
 inline bool presetInAuto(int i) { return !(autoSettings.skip >> i & 1); }
 
-void storeLoad();
+bool storeLoad();  // false: nothing saved (or unreadable), the built-in defaults are loaded
 void storeMarkDirty();
 void storePoll();
 uint32_t storeSaves();  // saves since power-up (for wear checks)

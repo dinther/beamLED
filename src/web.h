@@ -3,6 +3,7 @@
 #include <esp_http_server.h>
 
 void webBegin();
+bool webLoadFactory();  // the built-in presets, palettes, Auto and Sparkle (when nothing is saved)
 void webHandle();  // from loop(): a restart asked for by the network settings
 // Something the page shows but OSC doesn't carry changed (a name, the preset list, layout, ...):
 // open pages reload their settings

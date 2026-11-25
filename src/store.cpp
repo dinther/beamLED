@@ -230,7 +230,7 @@ static void save() {
 
 static const PresetSync SYNC_DEFAULT = {TIMING_TIME, 2, 0, 0, 0};
 
-void storeLoad() {
+bool storeLoad() {
     defaults();
     for (PresetSync& y : presetSync) y = SYNC_DEFAULT;
     prefs.begin("beamled", true);
@@ -475,6 +475,7 @@ void storeLoad() {
         storeMarkDirty();
     }
     else save();
+    return ok;
 }
 
 // ---- Save / Revert per preset
