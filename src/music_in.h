@@ -1,0 +1,37 @@
+// Music in: the Beatline director's music block over sACN (E1.31), multicast or unicast.
+//
+// The block (17 channels from its start address; the design doc "Rekordbox export: what's in it
+// and how it maps to DMX" has the full list):
+//    1 BPM 60 + v/2      2 beat phase 0..255    3 beat in phrase (beat in bar = v % 4)
+//    4 phrase bars       5 types                6 seed            7 energy    8 next energy
+//    9 hue              10 roles + flags (bit 6 clock valid, bit 7 fill-in)
+//   11 section + flags  12 intensity           13 build          14 event   15 event count
+//   16 next event       17 accents (bit 0 kick, 1 snare, 2 hat)
+// While the block is fresh and its clock valid, the board's beat follows it (tempo and the beat
+// in the bar); otherwise the board keeps its own clock (or Ableton Link), carrying on from there.
+#pragma once
+#include <Arduino.h>
+
+struct BeatTime;
+
+constexpr int MUSIC_CHANNELS = 17;
+
+struct MusicSettings {
+    uint8_t enabled = 0;
+    uint16_t universe = 1;  // sACN numbering, 1..63999
+    uint16_t address = 1;   // the block's start address, 1..512 - 16
+};
+extern MusicSettings musicSettings;
+
+void musicLoad();             // from NVS (own key), before the network starts
+void musicSave();             // straight away (settings change rarely)
+void musicLoop();             // from loop(): opens the socket once the network is up, takes packets in
+// Once a frame, after Link / the own clock: while the block's clock is valid, `beat` follows it
+// (`aheadMs` later, as Link's frames). dt: seconds since the last frame.
+void musicClock(BeatTime& beat, float dt, float aheadMs);
+bool musicClockActive();      // the beat follows the block this frame
+bool musicFresh();            // a block arrived in the last second
+const uint8_t* musicBlock();  // the last block, MUSIC_CHANNELS values (zeros before any)
+uint32_t musicPackets();      // blocks taken in since power-up
+uint32_t musicSource();       // the sender's IPv4 address (as IPAddress's uint32), 0 before any
+String musicStatusText();     // one line for the page

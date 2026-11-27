@@ -279,6 +279,9 @@ const H = {
   target: 'Art-Net destination: the pixel controller, a visualiser PC, or a broadcast (x.x.x.255 or 255.255.255.255). Cable only.',
   gamma: 'Brightness curve. 2.2 suits most LEDs; lower = brighter darks, higher = deeper darks.',
   link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
+  music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
+  musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
+  musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
   latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
@@ -668,6 +671,7 @@ function draw() {
 
   app.append(h('h2', {textContent: 'Tempo'}));
   app.append(linkCard());
+  app.append(musicCard());
 
   app.append(heading('OSC', H.osc));
   app.append(tip(h('div', {className: 'card'}, h('div', {className: 'hint', id: 'osc'})), H.osc));
@@ -1186,6 +1190,22 @@ function linkCard() {
     h('p', {className: 'hint', textContent: 'Ableton and Ableton Link are trademarks of Ableton AG.'}));
 }
 
+// Music in: the director's block over sACN
+function musicCard() {
+  const M = S.music || {enabled: false, universe: 1, address: 1};
+  const btn = button(M.enabled ? 'Enabled' : 'Disabled', H.music, {className: M.enabled ? 'on' : ''});
+  btn.onclick = () => { M.enabled = !M.enabled; post('/api/music', {enabled: M.enabled}).then(st => { Object.assign(S, st); draw(); }); };
+  const uni = h('input', {type: 'number', min: 1, max: 63999, step: 1, value: M.universe});
+  uni.onchange = () => post('/api/music', {universe: +uni.value});
+  const adr = h('input', {type: 'number', min: 1, max: 496, step: 1, value: M.address});
+  adr.onchange = () => post('/api/music', {address: +adr.value});
+  return h('div', {className: 'card'},
+    tip(h('div', {className: 'row'}, h('label', {textContent: 'Music in'}), btn), H.music),
+    field('Universe', uni, H.musicUniverse),
+    field('Address', adr, H.musicAddress),
+    h('div', {className: 'hint', id: 'music'}));
+}
+
 function showStatus() {
   const L = S.link || {};
   const st = (k, t) => { const e = document.getElementById('st-' + k); if (e) e.textContent = t; };
@@ -1205,6 +1225,8 @@ function showStatus() {
   if (b && document.activeElement != b) b.value = L.bpm;
   const al = document.getElementById('autoLeft');
   if (al) al.textContent = S.autoLeft >= 0 ? 'next in ' + (S.auto && S.auto.inBars ? Math.ceil(S.autoLeft) + ' bar' + (Math.ceil(S.autoLeft) == 1 ? '' : 's') : Math.ceil(S.autoLeft) + ' s') : '';
+  const mu = document.getElementById('music');
+  if (mu) mu.textContent = (S.music && S.music.text) || '';
   const o = document.getElementById('osc');
   if (o) o.textContent = S.osc || '';
 }

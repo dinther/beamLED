@@ -8,6 +8,7 @@
 #include "effects.h"
 #include "engine.h"
 #include "link_clock.h"
+#include "music_in.h"
 #include "net.h"
 #include "osc.h"
 #include "palette.h"
@@ -469,6 +470,7 @@ void setup() {
     const bool config = digitalRead(cfg::BUTTON_PIN) == LOW;
     if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
+    musicLoad();
     effectsInit();
     netBegin(config);
     artnet.begin();
@@ -487,6 +489,7 @@ void loop() {
         storePoll();
     }
     oscLoop();  // takes the lock itself
+    musicLoop();  // sACN in: its own state only
 
     // Between frames the core already idles: webHandle() sleeps 1 ms while no browser is
     // connected (WebServer's null delay). Frames keep to a steady 1/FPS grid, so that sleep
@@ -503,6 +506,7 @@ void loop() {
     {
         EngineLock lock;  // the web API waits for the frame, not the other way round
         updateLink();
+        musicClock(beat, dt, linkSettings.latencyMs);  // the director's beat, while its clock is valid
         updateAuto(dt);
         updateFade(dt);
         t0 = micros();

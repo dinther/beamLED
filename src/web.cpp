@@ -11,6 +11,7 @@
 
 #include "engine.h"
 #include "link_clock.h"
+#include "music_in.h"
 #include "net.h"
 #include "osc.h"
 #include "config.h"
@@ -267,6 +268,16 @@ static void statusJson(JsonObject o) {
     l["bpm"] = round(b.bpm * 10) / 10;
     l["peers"] = b.peers;
     o["osc"] = oscStatusText();
+    JsonObject m = o["music"].to<JsonObject>();
+    m["enabled"] = musicSettings.enabled != 0;
+    m["universe"] = musicSettings.universe;
+    m["address"] = musicSettings.address;
+    m["fresh"] = musicFresh();
+    m["following"] = musicClockActive();
+    m["packets"] = musicPackets();
+    m["text"] = musicStatusText();
+    JsonArray mb = m["block"].to<JsonArray>();
+    for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
 }
 
 String webStatusJson() {
@@ -686,6 +697,18 @@ static void handleLink() {
     handleStatus();
 }
 
+// Music in (the director's block over sACN): enabled, universe, start address
+static void handleMusic() {
+    JsonDocument d;
+    if (!readBody(d)) return;
+    if (d["enabled"].is<bool>()) musicSettings.enabled = d["enabled"].as<bool>() ? 1 : 0;
+    if (d["universe"].is<int>()) musicSettings.universe = constrain(d["universe"].as<int>(), 1, 63999);
+    if (d["address"].is<int>()) musicSettings.address = constrain(d["address"].as<int>(), 1, 512 - MUSIC_CHANNELS + 1);
+    musicSave();
+    webChanged();
+    handleStatus();
+}
+
 // An IP field: empty = 0.0.0.0. False (into unchanged) when it isn't an address.
 static bool ipField(JsonVariant v, IPAddress& into) {
     String s = v.as<const char*>();
@@ -775,6 +798,10 @@ static void handleBackup() {
     l["enabled"] = linkSettings.enabled != 0;
     l["bpm"] = linkSettings.bpm;
     l["latency"] = linkSettings.latencyMs;
+    JsonObject mu = d["music"].to<JsonObject>();
+    mu["enabled"] = musicSettings.enabled != 0;
+    mu["universe"] = musicSettings.universe;
+    mu["address"] = musicSettings.address;
     JsonObject a = d["auto"].to<JsonObject>();
     a["enabled"] = autoSettings.enabled != 0;
     a["inBars"] = autoSettings.inBars != 0;
@@ -920,6 +947,13 @@ static void settingsApply(JsonDocument& d) {
     linkSettings.enabled = (l["enabled"] | (linkSettings.enabled != 0)) ? 1 : 0;
     linkSettings.bpm = constrain(l["bpm"] | linkSettings.bpm, 20.f, 999.f);
     linkSettings.latencyMs = constrain(l["latency"] | linkSettings.latencyMs, 0.f, 500.f);
+    JsonObject mu = d["music"];  // missing in files from before Music in
+    if (!mu.isNull()) {
+        musicSettings.enabled = (mu["enabled"] | false) ? 1 : 0;
+        musicSettings.universe = constrain(mu["universe"] | 1, 1, 63999);
+        musicSettings.address = constrain(mu["address"] | 1, 1, 512 - MUSIC_CHANNELS + 1);
+        musicSave();
+    }
     JsonObject a = d["auto"];
     autoSettings.enabled = (a["enabled"] | false) ? 1 : 0;
     autoSettings.inBars = (a["inBars"] | (autoSettings.inBars != 0)) ? 1 : 0;
@@ -1046,7 +1080,7 @@ static const Route ROUTES[] = {
     {"/api/preset", HTTP_POST, handlePreset},    {"/api/presets", HTTP_POST, handlePresetList},
     {"/api/palette", HTTP_POST, handlePalette},  {"/api/palettes", HTTP_POST, handlePaletteList},
      {"/api/layout", HTTP_POST, handleLayout},
-    {"/api/link", HTTP_POST, handleLink},        {"/api/auto", HTTP_POST, handleAuto},
+    {"/api/link", HTTP_POST, handleLink},        {"/api/music", HTTP_POST, handleMusic},        {"/api/auto", HTTP_POST, handleAuto},
     {"/api/sparkle", HTTP_POST, handleSparkle},
            {"/api/net", HTTP_GET, handleNetGet},
     {"/api/restart", HTTP_POST, handleRestart},
