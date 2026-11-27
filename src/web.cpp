@@ -402,6 +402,7 @@ static void handleState() {
     au["barsExp"] = autoSettings.barsExp;
     au["seconds"] = autoSettings.seconds;
     au["shuffle"] = autoSettings.shuffle != 0;
+    au["fade"] = switchFadeBeats;
     sparkleJson(d["sparkle"].to<JsonObject>());
     d["maxPalettes"] = MAX_PALETTES;
     d["linkLatency"] = linkSettings.latencyMs;
@@ -665,6 +666,7 @@ static void handleAuto() {
     if (d["barsExp"].is<int>()) a.barsExp = constrain(d["barsExp"].as<int>(), 0, 6);
     if (d["seconds"].is<float>()) a.seconds = constrain(d["seconds"].as<float>(), 2.f, 3600.f);
     if (d["shuffle"].is<bool>()) a.shuffle = d["shuffle"].as<bool>();
+    if (d["fade"].is<float>()) switchFadeBeats = constrain(d["fade"].as<float>(), 0.f, SWITCH_FADE_MAX);
     storeMarkDirty();
     webChanged();
     handleStatus();
@@ -750,6 +752,7 @@ static void handleBackup() {
     a["barsExp"] = autoSettings.barsExp;
     a["seconds"] = autoSettings.seconds;
     a["shuffle"] = autoSettings.shuffle != 0;
+    a["fade"] = switchFadeBeats;
     sparkleJson(d["sparkle"].to<JsonObject>());
     JsonObject y = d["layout"].to<JsonObject>();
     y["nx"] = layout.nx;
@@ -892,6 +895,7 @@ static void settingsApply(JsonDocument& d) {
     autoSettings.barsExp = constrain(a["barsExp"] | (int)autoSettings.barsExp, 0, 6);
     autoSettings.seconds = constrain(a["seconds"] | autoSettings.seconds, 2.f, 3600.f);
     autoSettings.shuffle = (a["shuffle"] | (autoSettings.shuffle != 0)) ? 1 : 0;
+    switchFadeBeats = constrain(a["fade"] | SWITCH_FADE_DEFAULT, 0.f, SWITCH_FADE_MAX);
     sparkleSettings = {0, 0, 0, 0, 1.2f};
     if (d["sparkle"].is<JsonObject>()) sparkleFromJson(d["sparkle"].as<JsonObject>());
     // Layout

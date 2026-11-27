@@ -227,7 +227,8 @@ const H = {
   autoOrder: 'In order, or Shuffle (random, never the same twice in a row).',
   inAuto: 'Auto plays this preset. Saved at once.',
   presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). Up to 32. • = unsaved changes.',
-  play: 'Play this preset (short fade).',
+  play: 'Play this preset (with the Switch fade).',
+  switchFade: 'Changing preset: fade out, then in, over this many beats in all. 0: cut.',
   add: 'New preset at the end: a copy of the one playing.',
   name: 'Preset name, up to 19 characters.',
   earlier: 'Move one place earlier.',
@@ -851,7 +852,9 @@ function autoRow() {
   const order = tip(h('select'), H.autoOrder);
   ['In order', 'Shuffle'].forEach((l, k) => order.append(h('option', {value: k, textContent: l, selected: (A.shuffle ? 1 : 0) == k})));
   order.onchange = () => send({shuffle: order.value == 1});
-  return h('div', {className: 'auto'}, onb, mode, amount, order, h('span', {className: 'hint', id: 'autoLeft'}));
+  const fade = slider('Switch fade (beats)', 0, 4, 0.25, A.fade != null ? A.fade : 3, v => v ? v.toFixed(2) : 'cut',
+    v => { A.fade = v; throttle('fade', () => post('/api/auto', {fade: v})); }, H.switchFade);
+  return h('div', {}, h('div', {className: 'auto'}, onb, mode, amount, order, h('span', {className: 'hint', id: 'autoLeft'})), fade);
 }
 
 function paletteEditor(q, i) {

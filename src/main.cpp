@@ -26,6 +26,7 @@ static ArtNetOut artnet;
 static bool isOn = true;
 static float level = 0;      // master fade 0..1
 static int pending = -1;     // preset to switch to once faded out
+static bool fadingIn = false;  // after a preset switch, until back at full
 static float fps = 0, renderMs = 0;
 
 static LinkClock* linkClock = nullptr;  // created when Link is first enabled (never while disabled)
@@ -33,7 +34,6 @@ static BeatTime beat;              // where the music is, this frame
 static uint32_t linkAloneSince = 0;
 static int linkPeers = 0;
 
-static const float FADE_SWITCH_S = 0.4f;  // each way when changing preset
 static const float FADE_ONOFF_S = 1.0f;
 static const uint32_t LONG_PRESS_MS = 700;
 static const uint32_t DOUBLE_MS = 400;  // a second press within this of the first: double press
@@ -207,16 +207,24 @@ void engineLayoutChanged() {
     printLayout();
 }
 
+// Preset switch: out and in over Switch fade (beats, half each way), at the tempo now; 0 = a cut
 static void updateFade(float dt) {
+    const float half = switchFadeBeats * 30.f / fmaxf((float)beat.bpm, 20.f);  // s each way
     if (pending >= 0) {
-        level -= dt / FADE_SWITCH_S;
-        if (level <= 0) {
-            level = 0;
-            activate(pending);
-            pending = -1;
-        }
+        level -= half > 0 ? dt / half : 1.f;
+        if (level > 0) return;
+        level = 0;
+        activate(pending);
+        pending = -1;
+        fadingIn = true;
+        dt = 0;  // the first frame of the new preset starts from black (or full, with a cut)
+    }
+    if (fadingIn && isOn) {
+        level = half > 0 ? fminf(1.f, level + dt / half) : 1.f;
+        if (level >= 1) fadingIn = false;
         return;
     }
+    fadingIn = false;
     const float target = isOn ? 1.f : 0.f;
     const float rate = dt / FADE_ONOFF_S;
     if (level < target) level = fminf(target, level + rate);

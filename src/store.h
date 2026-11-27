@@ -116,6 +116,9 @@ void stepsDefault(Steps& s);
 extern Settings settings;
 extern LinkSettings linkSettings;
 extern AutoSettings autoSettings;
+// Changing preset: fade out, switch, fade in, this many beats in all (half each way); 0 = cut
+constexpr float SWITCH_FADE_DEFAULT = 3, SWITCH_FADE_MAX = 4;
+extern float switchFadeBeats;
 extern SparkleSettings sparkleSettings;
 // Live levels under the master Brightness: the effect (whatever preset plays) and the Sparkle
 // overlay's twinkles, 0..255 each (255 = full). Saved like Brightness, under their own key.
