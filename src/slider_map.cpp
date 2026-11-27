@@ -12,7 +12,8 @@ SliderMap sliderMapDefault() { return SliderMap{SM_AUTO, 0, 0, 255, 0, 0}; }
 uint8_t sliderMapSource(const SliderMap& m, uint8_t role) {
     if (m.source != SM_AUTO) return m.source < MUSIC_SOURCES ? m.source : SM_OFF;
     switch (role) {
-        case SM_ROLE_SPEED: case SM_ROLE_CONTRAST: case SM_ROLE_SOFTNESS: case SM_ROLE_BACKGROUND: return SRC_INTENSITY;
+        case SM_ROLE_SPEED: case SM_ROLE_PERIOD: case SM_ROLE_CONTRAST: case SM_ROLE_SOFTNESS: case SM_ROLE_BACKGROUND:
+            return SRC_INTENSITY;
         case SM_ROLE_SIZE: case SM_ROLE_COUNT: case SM_ROLE_COLOUR: return SRC_SECTION;
         case SM_ROLE_DIRECTION: case SM_ROLE_POSITION: return SRC_EVENT;
         default: return SM_OFF;
@@ -38,6 +39,10 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
             from = v / 4;
             to = v * 4;
             break;
+        case SM_ROLE_PERIOD:  // four times as long when quiet, a quarter when full
+            from = v * 4;
+            to = v / 4;
+            break;
         case SM_ROLE_CONTRAST: from = v - 0.5f * span; to = v + 0.5f * span; break;
         case SM_ROLE_SOFTNESS: from = v + 0.5f * span; to = v - 0.5f * span; break;      // crisper when full
         case SM_ROLE_BACKGROUND: from = v + 0.3f * span; to = v - 0.3f * span; break;    // a glow when quiet
@@ -48,7 +53,7 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
         case SM_ROLE_POSITION: from = mn + 0.2f * span; to = mn + 0.8f * span; break;
         default: from = to = v; break;
     }
-    if (role != SM_ROLE_SPEED) {
+    if (role != SM_ROLE_SPEED && role != SM_ROLE_PERIOD) {
         from = clampf(from, mn, mx);
         to = clampf(to, mn, mx);
     }
@@ -75,13 +80,14 @@ bool sliderMapApply(const SliderMap& m, uint8_t role, float v, float mn, float m
     float from, to;
     sliderMapRange(m, role, v, mn, mx, from, to);
     float x;
-    const bool geometric = role == SM_ROLE_SPEED && from > 0 && to > 0;
+    const bool speedy = role == SM_ROLE_SPEED || role == SM_ROLE_PERIOD;
+    const bool geometric = speedy && from * to > 0;  // speeds scale by factors (either way round)
     if (geometric) x = from * powf(to / from, f);
     else x = from + (to - from) * f;
     // Follow the music: how far from the preset's value it may go
-    if (geometric && v > 0) x = v * powf(x / v, follow);
+    if (geometric && v * x > 0) x = v * powf(x / v, follow);
     else x = v + (x - v) * follow;
-    if (role == SM_ROLE_SPEED) x = clampf(x, mn < 0 ? mn * 4 : mn, mx > 0 ? mx * 4 : mx);
+    if (speedy) x = clampf(x, mn < 0 ? mn * 4 : mn / 4, mx > 0 ? mx * 4 : mx / 4);  // past the slider, up to 4 times
     else if (wrap) {
         const float span = mx - mn;
         if (span > 0) x = mn + fmodf(fmodf(x - mn, span) + span, span);

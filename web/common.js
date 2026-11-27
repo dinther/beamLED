@@ -343,8 +343,7 @@ function presetCard() {
       };
       chips.append(c);
     });
-    card.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Character'}), chips,
-      h('span', {className: 'hint', textContent: own ? '' : 'as its ' + (BOX.effectLabel || 'effect').toLowerCase()})), H.character));
+    card.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Character'}), chips), H.character));
     card.append(slider('Follow the music', 0, 3, 0.05, p.follow != null ? p.follow : 1, v => Math.round(v * 100) + '%',
       v => { p.follow = v; markChanged(S.current); throttle('pf', () => post('/api/preset', {index: S.current, follow: v})); }, H.presetFollow));
   }
