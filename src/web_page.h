@@ -674,6 +674,7 @@ function curve(mo) {
 //   two ▲ under the track: the target range (where the slider goes; dimmed: the rule's, about the
 //     preset's value; drag to set; double-click: back to the rule's)
 //   a thin line over the track: the source range (two marks; drag) and the signal now (the dot)
+const mapClick = [];  // per slider: when its ▲ was last pressed (double click)
 const mapDots = [];  // per slider: the dot, moved by the status (S.music.sig)
 const charChips = [];  // the preset's character buttons and their bits (lit while the music plays it for them)
 function musicMarks(row, p, j, d) {
@@ -716,16 +717,20 @@ function musicMarks(row, p, j, d) {
       m.title = (k ? 'Music to: ' : 'Music from: ') + tgt[k].toFixed(decimals(d.step)) + (mp.set ? '' : ' (the rule\u2019s)') + ' \u2014 drag; double-click: the rule\u2019s';
     };
     m.onpointerdown = ev => {
+      ev.preventDefault();
+      const now = performance.now();  // a double click: back to the rule's (the page redraws between clicks)
+      if (now - (mapClick[j] || 0) < 400) { mapClick[j] = 0; send({reset: true}); return; }
+      mapClick[j] = now;
       m.setPointerCapture(ev.pointerId);
+      let moved = false;
       m.onpointermove = e2 => {
         const bb = wrap.getBoundingClientRect();
         tgt[k] = Math.round(unfrac(Math.min(1, Math.max(0, (e2.clientX - bb.left) / bb.width))) / d.step) * d.step;
+        moved = true;
         place();
       };
-      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; send({from: tgt[0] / dk, to: tgt[1] / dk}); };
-      ev.preventDefault();
+      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; if (moved) send({from: tgt[0] / dk, to: tgt[1] / dk}); };
     };
-    m.ondblclick = () => send({reset: true});
     place();
     return m;
   };
@@ -737,12 +742,14 @@ function musicMarks(row, p, j, d) {
     const place = () => { m.style.left = lo[k] * 100 + '%'; m.title = (k ? 'Signal top: ' : 'Signal bottom: ') + lo[k].toFixed(2) + ' (drag)'; };
     m.onpointerdown = ev => {
       m.setPointerCapture(ev.pointerId);
+      let moved = false;
       m.onpointermove = e2 => {
         const bb = line.getBoundingClientRect();
         lo[k] = Math.round(Math.min(1, Math.max(0, (e2.clientX - bb.left) / bb.width)) * 100) / 100;
         place();
+        moved = true;
       };
-      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; send({lo: Math.round(lo[0] * 255), hi: Math.round(lo[1] * 255)}); };
+      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; if (moved) send({lo: Math.round(lo[0] * 255), hi: Math.round(lo[1] * 255)}); };
       ev.preventDefault();
     };
     place();
