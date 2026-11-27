@@ -117,10 +117,11 @@ static float seeded(uint32_t a, uint32_t b, uint32_t c) {
 
 // Structural sliders: cuts on the bar line (the section and the event count change only there)
 static void structure(int e, const EffectDef& def, float* pp, uint32_t animated, uint32_t linked, uint32_t& mask) {
-    if (!musicAnalysed() || musicSettings.depth <= 0) return;
+    const float depth = musicSettings.depth * presetFollow(settings.current);  // the master times the preset's own
+    if (!musicAnalysed() || depth <= 0) return;
     const uint8_t* bl = musicBlock();
     const uint8_t sec = bl[10] & 7, seed = bl[5], events = bl[14];
-    const float g = fminf(1.f, musicSettings.depth);
+    const float g = fminf(1.f, depth);
     // Per section: size factor, count step, colour shift (share of the range)
     static const float SIZE[5] = {1.f, 1.4f, 1.15f, 0.85f, 0.7f};
     static const int COUNT[5] = {0, -1, 0, 0, 1};
@@ -166,7 +167,7 @@ static void structure(int e, const EffectDef& def, float* pp, uint32_t animated,
 }
 
 void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked) {
-    const float x = (musicIntensity() - 0.5f) * musicSettings.depth;  // -0.5 (quietest) .. 0.5 (fullest)
+    const float x = (musicIntensity() - 0.5f) * musicSettings.depth * presetFollow(settings.current);  // -0.5 .. 0.5 at 100%
     const float b = musicBuild();  // 0..1 rising into the drop
     drivenEffect = e;
     uint32_t mask = 0;
@@ -231,7 +232,7 @@ int musicPick(int current) {
         if (row[0] != c) continue;
         for (uint8_t want : row) {
             for (int i = 0; i < presetCount; i++)
-                if (presetInAuto(i) && (effectsCharacter(presets[i].effect) & want)) cand[n++] = i;
+                if (presetInAuto(i) && (presetCharacter(i) & want)) cand[n++] = i;
             if (n) break;
         }
     }

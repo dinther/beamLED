@@ -134,6 +134,15 @@ extern Levels levels;
 // own setting untouched). Never saved: after a restart each preset has its own again.
 extern int8_t paletteLock;
 inline bool presetInAuto(int i) { return !(autoSettings.skip >> i & 1); }
+// The music's view of a preset. Its characters (CHAR_* bits): its own when set, else its effect's;
+// kept in PresetSync's old sparkle-colour byte with bit 7 marking "set" (old values never had it).
+// How far the music may move its sliders, 0..3 (1 = as the Music in setting says): kept in Preset's
+// old sparkle amount as -(1 + follow) (old values were 0..1, so "not set" = 1).
+uint8_t presetCharacter(int i);     // the one that counts
+uint8_t presetCharacterOwn(int i);  // 0: the effect's
+void presetSetCharacter(int i, uint8_t bits);  // 0: back to the effect's
+float presetFollow(int i);
+void presetSetFollow(int i, float f);
 
 bool storeLoad();  // false: nothing saved (or unreadable), the built-in defaults are loaded
 void storeMarkDirty();

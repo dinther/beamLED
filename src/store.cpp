@@ -1,4 +1,5 @@
 #include "store.h"
+#include "effects.h"
 #include "music_block.h"
 
 #include <Arduino.h>
@@ -504,8 +505,31 @@ bool storeLoad() {
 
 // ---- Save / Revert per preset
 
+uint8_t presetCharacterOwn(int i) {
+    if (i < 0 || i >= presetCount) return 0;
+    const uint8_t v = presetSync[i].unusedSparkleColour;
+    return v & 0x80 ? v & 0x1F : 0;
+}
+uint8_t presetCharacter(int i) {
+    const uint8_t own = presetCharacterOwn(i);
+    return own ? own : (i >= 0 && i < presetCount ? effectsCharacter(presets[i].effect) : 0);
+}
+void presetSetCharacter(int i, uint8_t bits) {
+    if (i < 0 || i >= presetCount) return;
+    presetSync[i].unusedSparkleColour = bits & 0x1F ? 0x80 | (bits & 0x1F) : 0;
+}
+float presetFollow(int i) {
+    if (i < 0 || i >= presetCount) return 1.f;
+    const float v = presets[i].unusedSparkle;
+    return v < 0 ? constrain(-v - 1.f, 0.f, 3.f) : 1.f;
+}
+void presetSetFollow(int i, float f) {
+    if (i < 0 || i >= presetCount) return;
+    presets[i].unusedSparkle = -1.f - constrain(f, 0.f, 3.f);
+}
+
 static bool samePreset(const Preset& a, const Preset& b) {
-    if (a.effect != b.effect || a.palette != b.palette || a.mirror != b.mirror)
+    if (a.effect != b.effect || a.palette != b.palette || a.mirror != b.mirror || a.unusedSparkle != b.unusedSparkle)
         return false;
     for (int j = 0; j < MAXP; j++)
         if (a.p[j] != b.p[j]) return false;
@@ -518,7 +542,8 @@ static bool sameMotion(const Motion& a, const Motion& b) {
 }
 
 static bool sameSync(const PresetSync& a, const PresetSync& b) {
-    return a.timing == b.timing && a.beatsExp == b.beatsExp && a.reverse == b.reverse && a.pulse == b.pulse;
+    return a.timing == b.timing && a.beatsExp == b.beatsExp && a.reverse == b.reverse && a.pulse == b.pulse &&
+           a.unusedSparkleColour == b.unusedSparkleColour;  // the preset's own characters
 }
 
 bool presetChanged(int i) {

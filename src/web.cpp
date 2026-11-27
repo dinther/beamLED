@@ -170,6 +170,8 @@ static void presetJson(JsonObject o, int i) {
     o["beatsExp"] = presetSync[i].beatsExp;
     o["reverse"] = presetSync[i].reverse != 0;
     o["pulse"] = presetSync[i].pulse;
+    o["character"] = presetCharacterOwn(i);  // its own characters (CHAR_* bits); 0: the effect's
+    o["follow"] = presetFollow(i);           // how far the music may move its sliders, 0..3
     o["effect"] = p.effect;
     o["palette"] = p.palette;
     o["mirror"] = (p.mirror & 1) != 0;   // Mirror Y
@@ -616,6 +618,8 @@ static void handlePreset() {
     if (d["beatsExp"].is<int>()) presetSync[i].beatsExp = constrain(d["beatsExp"].as<int>(), 0, 6);
     if (d["reverse"].is<bool>()) presetSync[i].reverse = d["reverse"].as<bool>();
     if (d["pulse"].is<float>()) presetSync[i].pulse = constrain(d["pulse"].as<float>(), 0.f, 1.f);
+    if (d["character"].is<int>()) presetSetCharacter(i, (uint8_t)d["character"].as<int>());
+    if (d["follow"].is<float>()) presetSetFollow(i, d["follow"].as<float>());
     if (d["auto"].is<bool>()) {  // in Auto or not: a setting, saved at once (not a preset edit)
         if (d["auto"].as<bool>()) autoSettings.skip &= ~(1u << i);
         else autoSettings.skip |= 1u << i;
@@ -1029,6 +1033,8 @@ static void settingsApply(JsonDocument& d) {
         sy.beatsExp = constrain(q["beatsExp"] | 2, 0, 6);
         sy.reverse = (q["reverse"] | false) ? 1 : 0;
         sy.pulse = constrain(q["pulse"] | 0.f, 0.f, 1.f);
+        presetSetCharacter(i, (uint8_t)(q["character"] | 0));  // missing in older files: the effect's
+        presetSetFollow(i, q["follow"] | 1.f);
         JsonArray ms = q["motions"].as<JsonArray>();
         for (int m = 0; m < MOTIONS; m++) {
             Motion& mo = presetMotion[i][m];

@@ -452,16 +452,29 @@ function presetCard() {
   card.append(h('div', {className: 'btns'}, earlier, later, del));
   const inAuto = h('input', {type: 'checkbox', checked: p.auto !== false});
   inAuto.onchange = () => { p.auto = inAuto.checked; post('/api/preset', {index: S.current, auto: inAuto.checked}); draw(); };
-  card.append(field('In Auto', inAuto, H.inAuto));
+  card.append(field('Use in Auto', inAuto, H.inAuto));
   card.append(select(BOX.effectLabel || 'Effect', S.effects.map(e => e.name), p.effect, v =>
     post('/api/preset', {index: S.current, effect: v}).then(np => { S.presets[S.current] = np; draw(); }),
     ef.name + ': ' + ef.help + ' ' + H.effect));
-  {  // what the music picks this effect for
-    const C = [[1, 'calm', 'breakdowns, vocals without kick'], [2, 'flowing', 'bass breaks, grooves with vocals'],
-               [4, 'beat', 'grooves and full sections'], [8, 'build', 'builds into a drop'], [16, 'hit', 'drops and stops']];
-    const ch = C.filter(c => (ef.character || 0) & c[0]);
-    if (ch.length) card.append(tip(h('div', {className: 'charline', textContent: '\u266a ' + ch.map(c => c[1]).join(', ') +
-      ': with Pick looks, the music plays it for ' + ch.map(c => c[2]).join('; ')}), H.character));
+  {  // what the music picks this preset for: its own characters, else its effect's
+    const C = [[1, 'Calm'], [2, 'Flowing'], [4, 'Beat'], [8, 'Build'], [16, 'Hit']];
+    const own = p.character || 0, bits = own || ef.character || 0;
+    const chips = h('span', {className: 'chips'});
+    C.forEach(([bit, name]) => {
+      const c = button(name, H.character, {className: (bits & bit) ? 'chip on' : 'chip'});
+      if (!own) c.style.opacity = (bits & bit) ? '.6' : '';  // from the effect: not set by hand yet
+      c.onclick = () => {
+        let nb = bits ^ bit;
+        if (nb == (ef.character || 0)) nb = 0;  // the same as the effect's: back to following it
+        p.character = nb; markChanged(S.current);
+        post('/api/preset', {index: S.current, character: nb}); draw();
+      };
+      chips.append(c);
+    });
+    card.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Character'}), chips,
+      h('span', {className: 'hint', textContent: own ? '' : 'as its ' + (BOX.effectLabel || 'effect').toLowerCase()})), H.character));
+    card.append(slider('Follow the music', 0, 3, 0.05, p.follow != null ? p.follow : 1, v => Math.round(v * 100) + '%',
+      v => { p.follow = v; markChanged(S.current); throttle('pf', () => post('/api/preset', {index: S.current, follow: v})); }, H.presetFollow));
   }
   card.append(paletteSelect('Palette', p.palette, v => {
     p.palette = v; post('/api/preset', {index: S.current, palette: v}); }, H.palette + (BOX.paletteNote ? BOX.paletteNote() : '')));
@@ -1577,7 +1590,8 @@ const H = {
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
   musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
-  character: 'With Pick looks on, the music chooses presets whose effect has the character the section asks for. The characters are set in the firmware.',
+  character: 'What the music may play this preset for, with Pick looks: Calm (breakdowns, vocals without kick), Flowing (bass breaks, grooves with vocals), Beat (grooves, full sections), Build (into a drop), Hit (drops, stops). Dimmed: as its effect; click to set its own (an edit, kept with Save).',
+  presetFollow: 'How far the music may move this preset\u2019s sliders (the \u266a ones), times the Music in setting: 0% plays it exactly as set, 100% as the music says, up to 300%. An edit, kept with Save.',
   musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
