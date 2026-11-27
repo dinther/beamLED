@@ -93,6 +93,10 @@ static void openSocket() {
     a.sin_family = AF_INET;
     a.sin_port = htons(SACN_PORT);
     a.sin_addr.s_addr = htonl(INADDR_ANY);
+    // Shared with any other sACN receiver on the box (that one must set it too); multicast
+    // reaches both, unicast only one
+    const int on = 1;
+    if (sock >= 0) setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
     if (!buf || sock < 0 || bind(sock, (sockaddr*)&a, sizeof(a)) < 0) {
         problem = "sACN port unavailable";
         if (sock >= 0) close(sock);

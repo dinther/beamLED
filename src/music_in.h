@@ -12,7 +12,11 @@
 // x4 more in a build, past the slider's own range), contrast and softness +-50% of the range,
 // background +-30%; times Follow the music (depth).
 struct EffectDef;
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming);
+// Structural sliders change as cuts on the bar line: size, count and colour with the section
+// (smaller, more and wider at full; larger, fewer and narrower in a breakdown), direction and
+// position on each event (a seeded turn, a seeded spot). animated: sliders with an Animation (bit j):
+// their position is left alone, a direction still turns.
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated);
 // For the page: the sliders the last frame moved (bit j = slider j) and their values, in the
 // sliders' units; effect: which effect they belong to
 uint32_t musicDriven(int& effect, float* out);  // out: MAXP values

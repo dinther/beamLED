@@ -850,10 +850,15 @@ function animateMotions() {
       s.r.value = v; s.driven = true;
       // The note says what moved it: the channel, its value, and the change from the preset's own
       const base = p.params[j], pct = Math.round((M.intensity || 0) * 100);
-      const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background'}[(M.roles || '')[j]] || 'slider';
+      const letter = (M.roles || '')[j];
+      const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background', z: 'size', n: 'count',
+                    o: 'colour', d: 'direction', p: 'position'}[letter] || 'slider';
       const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base)
         : s.fmt(v) + ' instead of the preset’s ' + s.fmt(base);
-      const tipText = 'Music: intensity ' + pct + '% (music block channel 12) moves the ' + role + ': ' + how;
+      const why = 'zno'.includes(letter) ? 'the section (' + (M.section || '?') + ', music block channel 11) sets the ' + role
+        : 'dp'.includes(letter) ? 'the last event (number ' + M.events + ', music block channel 15) sets the ' + role
+        : 'intensity ' + pct + '% (music block channel 12)' + ('sck'.includes(letter) ? ' and a build' : '') + ' moves the ' + role;
+      const tipText = 'Music: ' + why + ': ' + how;
       if (!s.note) { s.note = h('span', {className: 'note', textContent: ' ♪'}); }
       s.note.title = tipText;
       s.o.textContent = s.fmt(v); s.o.append(s.note);

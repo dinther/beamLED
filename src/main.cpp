@@ -315,6 +315,7 @@ static void renderFrame(float dt) {
     // Motions move sliders back and forth: the effect gets the moved values, the preset keeps its own
     float pp[MAXP];
     memcpy(pp, p.p, sizeof(pp));
+    uint32_t animated = 0;  // sliders with an Animation (the music leaves their position alone)
     for (int m = 0; m < MOTIONS; m++) {
         const Motion& mo = presetMotion[settings.current][m];
         motionRate[m] = 0;
@@ -337,6 +338,7 @@ static void renderFrame(float dt) {
             motionRate[m] = (dt > 0 ? edt / dt : 1.f) / mo.seconds;
         }
         motionNow[m] = ph;
+        animated |= 1u << (mo.target - 1);
         motionCycle[m] = cycle;
         const ParamDef& d = e.params[mo.target - 1];
         float v = mo.from + (mo.to - mo.from) * motionShape(mo.shape, ph, cycle, m);
@@ -345,7 +347,7 @@ static void renderFrame(float dt) {
         pp[mo.target - 1] = v;
     }
     // The music's intensity moves speed, contrast and background (on top of the Animations)
-    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0);
+    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0, animated);
     effectsToUnits(e, pp);  // lengths and speeds from % of the layout's shorter side to its units
     Ctx c{pp, edt, effState, lutWrap, lutLin, leds, beat.beat, (float)beat.bpm, cycleBeats, y.reverse != 0,
           presetSteps[settings.current].lane, levels.effect / 255.f};

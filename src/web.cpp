@@ -282,6 +282,12 @@ static void statusJson(JsonObject o) {
     m["hits"] = musicSettings.hits != 0;
     m["picking"] = musicPicking();
     m["intensity"] = roundf(musicIntensity() * 100) / 100;
+    {
+        static const char* const SECTIONS[] = {"none", "breakdown", "bass break", "groove", "full"};
+        const uint8_t sec = musicBlock()[10] & 7;
+        m["section"] = musicAnalysed() && sec <= 4 ? SECTIONS[sec] : "";
+        m["events"] = musicBlock()[14];
+    }
     // The sliders the music moves, as they are now (null: as the preset has them), for the page
     {
         int de;

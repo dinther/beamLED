@@ -18,13 +18,72 @@ uint32_t musicDriven(int& effect, float* out) {
     return drivenMask;
 }
 
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming) {
+// 0..1, the same for the same phrase, event and slider (every play, every box)
+static float seeded(uint32_t a, uint32_t b, uint32_t c) {
+    uint32_t h = a * 2654435761u ^ b * 40503u ^ c * 2246822519u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return (h & 0xFFFF) / 65535.f;
+}
+
+// Structural sliders: cuts on the bar line (the section and the event count change only there)
+static void structure(int e, const EffectDef& def, float* pp, uint32_t animated, uint32_t& mask) {
+    if (!musicAnalysed() || musicSettings.depth <= 0) return;
+    const uint8_t* bl = musicBlock();
+    const uint8_t sec = bl[10] & 7, seed = bl[5], events = bl[14];
+    const float g = fminf(1.f, musicSettings.depth);
+    // Per section: size factor, count step, colour shift (share of the range)
+    static const float SIZE[5] = {1.f, 1.4f, 1.15f, 0.85f, 0.7f};
+    static const int COUNT[5] = {0, -1, 0, 0, 1};
+    static const float COLOUR[5] = {0.f, -0.2f, -0.1f, 0.1f, 0.2f};
+    const int s = sec <= 4 ? sec : 0;
+    static const float TURNS[6] = {45, 90, 180, -45, -90, -135};
+    for (int j = 0; j < def.n; j++) {
+        const ParamDef& d = def.params[j];
+        const float span = d.max - d.min;
+        float v = pp[j];
+        switch (effectsParamRole(e, j)) {
+            case ROLE_SIZE:  // and a little seeded variety per section and phrase
+                v *= 1.f + (SIZE[s] - 1.f) * g;
+                v *= 1.f + (seeded(seed, sec, j) - 0.5f) * 0.3f * g;
+                break;
+            case ROLE_COUNT:
+                if (!COUNT[s]) continue;
+                v += COUNT[s];
+                break;
+            case ROLE_COLOUR:
+                if (!COLOUR[s]) continue;
+                v += COLOUR[s] * span * g;
+                break;
+            case ROLE_DIRECTION:  // each event turns it
+                if (!events) continue;
+                v += TURNS[(int)(seeded(seed, events, j) * 5.999f)] * g;
+                while (v > d.max) v -= 360;
+                while (v < d.min) v += 360;
+                break;
+            case ROLE_POSITION:  // each event a new spot, in the middle 60% of the range
+                if (!events || (animated >> j & 1)) continue;
+                v += ((d.min + span * (0.2f + 0.6f * seeded(seed, events, j + 16))) - v) * g;
+                break;
+            default: continue;
+        }
+        v = constrain(v, d.min, d.max);
+        if (d.step >= 1) v = roundf(v);
+        pp[j] = v;
+        drivenVal[j] = v;
+        mask |= 1u << j;
+    }
+}
+
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated) {
     const float x = (musicIntensity() - 0.5f) * musicSettings.depth;  // -0.5 (quietest) .. 0.5 (fullest)
     const float b = musicBuild();  // 0..1 rising into the drop
     drivenEffect = e;
     uint32_t mask = 0;
+    structure(e, def, pp, animated, mask);
     if (fabsf(x) < 1e-4f && b <= 0) {
-        drivenMask = 0;
+        drivenMask = mask;
         return;
     }
     for (int j = 0; j < def.n; j++) {
