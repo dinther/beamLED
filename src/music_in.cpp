@@ -15,88 +15,23 @@ static float drivenVal[MAXP];
 static uint32_t drivenMask = 0;
 static int drivenEffect = -1;
 
+// The old Music limits (per effect, under "mlim"): replaced by the slider maps; the key goes
+void musicLimitsForget() {
+    Preferences p;
+    if (!p.begin("beamled", true)) return;
+    const bool has = p.isKey("mlim");
+    p.end();
+    if (!has || !p.begin("beamled", false)) return;
+    p.remove("mlim");
+    p.end();
+}
+
 uint32_t musicDriven(int& effect, float* out) {
     effect = drivenEffect;
     memcpy(out, drivenVal, sizeof(drivenVal));
     return drivenMask;
 }
 
-// ---------------------------------------------------------------- limits and sources
-
-static float* limLo = nullptr;  // [NUM_EFFECTS * MAXP], from the heap; NAN = none
-static float* limHi = nullptr;
-
-static bool limitsReady() {
-    if (limLo) return true;
-    const size_t n = (size_t)NUM_EFFECTS * MAXP;
-    limLo = (float*)malloc(n * sizeof(float));
-    limHi = (float*)malloc(n * sizeof(float));
-    if (!limLo || !limHi) {
-        free(limLo);
-        free(limHi);
-        limLo = limHi = nullptr;
-        return false;
-    }
-    for (size_t k = 0; k < n; k++) limLo[k] = limHi[k] = NAN;
-    return true;
-}
-
-// Saved as (effect, slider, lo, hi) records, so adding effects or sliders never breaks a save
-struct LimitRec {
-    uint8_t e, j, pad[2];
-    float lo, hi;
-};
-
-void musicLimitsLoad() {
-    if (!limitsReady()) return;
-    Preferences p;
-    p.begin("beamled", true);
-    const size_t len = p.isKey("mlim") ? p.getBytesLength("mlim") : 0;
-    if (len && len % sizeof(LimitRec) == 0 && len <= 256 * sizeof(LimitRec)) {
-        LimitRec* r = (LimitRec*)malloc(len);
-        if (r) {
-            p.getBytes("mlim", r, len);
-            for (size_t k = 0; k < len / sizeof(LimitRec); k++)
-                if (r[k].e < NUM_EFFECTS && r[k].j < EFFECTS[r[k].e].n) {
-                    limLo[r[k].e * MAXP + r[k].j] = r[k].lo;
-                    limHi[r[k].e * MAXP + r[k].j] = r[k].hi;
-                }
-            free(r);
-        }
-    }
-    p.end();
-}
-
-void musicLimitsSave() {
-    if (!limitsReady()) return;
-    LimitRec r[256];
-    int n = 0;
-    for (int e = 0; e < NUM_EFFECTS; e++)
-        for (int j = 0; j < EFFECTS[e].n && n < 256; j++) {
-            const float lo = limLo[e * MAXP + j], hi = limHi[e * MAXP + j];
-            if (isnan(lo) && isnan(hi)) continue;
-            r[n++] = {(uint8_t)e, (uint8_t)j, {0, 0}, lo, hi};
-        }
-    Preferences p;
-    p.begin("beamled", false);
-    if (n) p.putBytes("mlim", r, n * sizeof(LimitRec));
-    else if (p.isKey("mlim")) p.remove("mlim");
-    p.end();
-}
-
-bool musicLimit(int e, int j, float& lo, float& hi) {
-    if (!limLo || e < 0 || e >= NUM_EFFECTS || j < 0 || j >= MAXP) return false;
-    lo = limLo[e * MAXP + j];
-    hi = limHi[e * MAXP + j];
-    return !isnan(lo) || !isnan(hi);
-}
-
-void musicSetLimit(int e, int j, float lo, float hi) {
-    if (!limitsReady() || e < 0 || e >= NUM_EFFECTS || j < 0 || j >= EFFECTS[e].n) return;
-    if (!isnan(lo) && !isnan(hi) && lo > hi) std::swap(lo, hi);
-    limLo[e * MAXP + j] = lo;
-    limHi[e * MAXP + j] = hi;
-}
 
 
 

@@ -28,17 +28,6 @@ const BOX = {
   wsPath: '/',
   switchFade: true,  // presets change with a fade (Auto's Switch fade)
   // What the music does to a slider (its role letter): [what moves it, what it does]
-  roleText: {
-    s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
-    c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
-    k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
-    b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
-    z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
-    n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
-    o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
-    d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
-    p: ['events', 'Position: a new spot on each event.'],
-  },
   loadExtra: async () => { N = await getJson('/api/net'); },
   afterFold: () => previewSync(),
   // OSC bundles from the board (slider moves) and the preview's frames ("BLP5")
@@ -200,7 +189,6 @@ const H = {
   mapSteps: 'Event: how the slider jumps on each event. Any value, or that many places across the \u25b2 range, at random or one by one in turn.',
   character: 'What the music may play this preset for, with Pick looks: Calm (breakdowns, vocals without kick), Flowing (bass breaks, grooves with vocals), Beat (grooves, full sections), Build (into a drop), Hit (drops, stops). Dimmed: as its effect; click to set its own (an edit, kept with Save).',
   presetFollow: 'How far the music may move this preset\u2019s sliders (the \u266a ones), times the Music in setting: 0% plays it exactly as set, 100% as the music says, up to 300%. An edit, kept with Save.',
-  musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',

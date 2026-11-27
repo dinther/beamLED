@@ -529,9 +529,6 @@ function curve(mo) {
   const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path);
   return svg;
 }
-// What the music does to a slider (its role, BOX.roleText: [what moves it, what it does]): a badge
-// under its name, and two bookmarks on its track for the range the music may move it in (at the
-// ends: no limit). Per effect, every preset.
 // A slider's map (the box's slider_map.h): what the music does to it, on the slider itself.
 //   the ♪ select under its name: the source (Off, Auto = the slider's rule, or any music source),
 //     and with Event the steps (any value, or that many places at random or in turn)

@@ -523,18 +523,6 @@ static void handleState() {
     au["fade"] = switchFadeBeats;
     sparkleJson(d["sparkle"].to<JsonObject>());
     d["maxPalettes"] = MAX_PALETTES;
-    // Music limits: per effect, per slider [lo, hi] (null = no limit at that end), or null
-    JsonArray ml = d["musicLimits"].to<JsonArray>();
-    for (int e = 0; e < NUM_EFFECTS; e++) {
-        JsonArray le = ml.add<JsonArray>();
-        for (int j = 0; j < EFFECTS[e].n; j++) {
-            float lo, hi;
-            if (!musicLimit(e, j, lo, hi)) { le.add(nullptr); continue; }
-            JsonArray pr = le.add<JsonArray>();
-            if (isnan(lo)) pr.add(nullptr); else pr.add(lo);
-            if (isnan(hi)) pr.add(nullptr); else pr.add(hi);
-        }
-    }
     d["linkLatency"] = linkSettings.latencyMs;
     sendJson(d);
     replyTail = listsTail;  // "palettes" and "presets", one at a time
@@ -875,15 +863,6 @@ static void handleMusic() {
     if (d["accents"].is<float>()) musicSettings.accents = constrain(d["accents"].as<float>(), 0.f, 1.f);
     if (d["hits"].is<bool>()) musicSettings.hits = d["hits"].as<bool>() ? 1 : 0;
     if (d["levelMap"].is<JsonObject>()) sliderMapEdit(musicSettings.level, d["levelMap"]);  // the brightness's map
-    if (d["limit"].is<JsonObject>()) {  // a Music limit: {effect, param, lo, hi}, null = none
-        JsonObject l = d["limit"];
-        const float lo = l["lo"].is<float>() ? l["lo"].as<float>() : NAN;
-        const float hi = l["hi"].is<float>() ? l["hi"].as<float>() : NAN;
-        musicSetLimit(l["effect"] | -1, l["param"] | -1, lo, hi);
-        musicLimitsSave();
-        handleStatus();
-        return;
-    }
     if (d["test"].is<const char*>()) {  // a hit now, to judge it: nothing to save
         musicTestHit(d["test"].as<const char*>());
         handleStatus();

@@ -495,7 +495,7 @@ void setup() {
     netLoad();
     musicLoad("beamled");
     musicSetGroup(MUSIC_GROUP_LED);
-    musicLimitsLoad();
+    musicLimitsForget();
     effectsInit();
     netBegin(config);
     artnet.begin();
