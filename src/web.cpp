@@ -198,6 +198,26 @@ static void presetJson(JsonObject o, int i) {
         m["seconds"] = mo.seconds;
         m["phase"] = mo.phase;
     }
+    // What the music does to each slider (slider_map.h): source (255 off, 254 Auto), the source Auto
+    // uses, Event's steps, the source range 0..255, the target range (its own when set, else the role's)
+    JsonArray mp = o["maps"].to<JsonArray>();
+    if (presetMaps)
+        for (int j = 0; j < EFFECTS[p.effect].n; j++) {
+            const SliderMap& sm = presetMaps[i].m[j];
+            const ParamDef& pd = EFFECTS[p.effect].params[j];
+            const uint8_t role = musicSliderRole(p.effect, j);
+            float f, t;
+            sliderMapRange(sm, role, p.p[j], pd.min, pd.max, f, t);
+            JsonObject x = mp.add<JsonObject>();
+            x["source"] = sm.source;
+            x["auto"] = sliderMapSource(sliderMapDefault(), role);
+            x["steps"] = sliderMapSteps(sm, role);
+            x["lo"] = sm.lo;
+            x["hi"] = sm.hi;
+            x["from"] = f;
+            x["to"] = t;
+            x["set"] = (sm.steps & SM_RANGE_SET) != 0;
+        }
 }
 
 static void paletteJson(JsonObject o, const Palette& p) {
@@ -322,12 +342,20 @@ static void statusJson(JsonObject o) {
                 if (mask >> j & 1) dr.add(roundf(dv[j] * 1000) / 1000);
                 else dr.add(nullptr);
             }
+            float sg[MAXP];  // each map's signal now (0..1): the dot on the slider
+            musicDrivenSignals(sg);
+            JsonArray sa = m["sig"].to<JsonArray>();
+            for (int j = 0; j < EFFECTS[de].n; j++) {
+                if (mask >> j & 1) sa.add(roundf(sg[j] * 1000) / 1000);
+                else sa.add(nullptr);
+            }
         }
     }
     m["text"] = musicStatusText() +
                 (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "") +
                 (musicFresh() ? " · LEDs: " + String(musicRoleName(musicRole(MUSIC_GROUP_LED))) : "");
     m["role"] = musicRoleName(musicRole(MUSIC_GROUP_LED));
+    m["charBits"] = musicCharacter();  // what the music asks for now (CHAR_* bits)
     m["vibe"] = musicVibe();  // the mood ring's position (-1: none)
     m["vibeName"] = musicVibeName(musicVibe());
     m["palette"] = musicPlayingPalette;
@@ -567,6 +595,30 @@ static void handlePreset() {
             mo.from = constrain(mo.from, pd.min, pd.max);
             mo.to = constrain(mo.to, pd.min, pd.max);
         }
+        JsonDocument r;
+        presetJson(r.to<JsonObject>(), i);
+        sendJson(r);
+        return;
+    }
+    // {"map": j, ...}: slider j's map: source (0.. a music source, 254 Auto, 255 off), steps, lo, hi
+    // (0..255), from and to (the target range; sets it), reset (back to the role's range)
+    if (d["map"].is<int>()) {
+        const int j = d["map"].as<int>();
+        if (!presetMaps || j < 0 || j >= EFFECTS[p.effect].n) { reply(400, "text/plain", "bad map"); return; }
+        SliderMap& sm = presetMaps[i].m[j];
+        if (d["source"].is<int>()) {
+            const int v = d["source"].as<int>();
+            if (v == SM_AUTO || v == SM_OFF || (v >= 0 && v < MUSIC_SOURCES)) sm.source = (uint8_t)v;
+        }
+        if (d["steps"].is<int>()) sm.steps = (sm.steps & SM_RANGE_SET) | (d["steps"].as<int>() & (SM_STEPS | SM_IN_TURN));
+        if (d["lo"].is<int>()) sm.lo = constrain(d["lo"].as<int>(), 0, 255);
+        if (d["hi"].is<int>()) sm.hi = constrain(d["hi"].as<int>(), 0, 255);
+        if (d["from"].is<float>() && d["to"].is<float>()) {
+            sm.from = d["from"].as<float>();
+            sm.to = d["to"].as<float>();
+            sm.steps |= SM_RANGE_SET;
+        }
+        if (d["reset"] | false) sm.steps &= ~SM_RANGE_SET;
         JsonDocument r;
         presetJson(r.to<JsonObject>(), i);
         sendJson(r);
@@ -1064,6 +1116,20 @@ static void settingsApply(JsonDocument& d) {
         }
         JsonArray sq = q["steps"].as<JsonArray>();  // missing in backups from before Strobe
         for (int k = 0; k < SEQ_LANES; k++) presetSteps[i].lane[k] = k < (int)sq.size() ? sq[k].as<uint32_t>() : 0;
+        if (presetMaps) {  // the slider maps (missing in older files: all on Auto)
+            presetMapsDefault(presetMaps[i]);
+            JsonArray mq = q["maps"].as<JsonArray>();
+            for (int j = 0; j < MAXP && j < (int)mq.size(); j++) {
+                JsonObject x = mq[j];
+                SliderMap& sm = presetMaps[i].m[j];
+                const int src = x["source"] | (int)SM_AUTO;
+                sm.source = (src == SM_AUTO || src == SM_OFF || (src >= 0 && src < MUSIC_SOURCES)) ? (uint8_t)src : SM_AUTO;
+                sm.steps = (uint8_t)((x["steps"] | 0) & (SM_STEPS | SM_IN_TURN));
+                sm.lo = constrain(x["lo"] | 0, 0, 255);
+                sm.hi = constrain(x["hi"] | 255, 0, 255);
+                if (x["set"] | false) sm.from = x["from"] | 0.f, sm.to = x["to"] | 0.f, sm.steps |= SM_RANGE_SET;
+            }
+        }
         if (!(q["auto"] | true)) autoSettings.skip |= 1u << i;
     }
     presetSaveAll();

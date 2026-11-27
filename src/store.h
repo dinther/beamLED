@@ -1,6 +1,7 @@
 // Presets, palettes and settings, kept in NVS. Changes are saved a few seconds after the
 // last edit, so dragging a slider doesn't wear the flash.
 #pragma once
+#include "slider_map.h"
 #include "effects.h"
 #include "palette.h"
 #include "layout.h"
@@ -114,6 +115,12 @@ struct Steps {
     uint32_t lane[SEQ_LANES];
 };
 extern Steps* presetSteps;  // [MAX_PRESETS], from the heap
+// What the music does to each slider of a preset (slider_map.h), saved with it under "smap"
+struct PresetMaps {
+    SliderMap m[MAXP];
+};
+extern PresetMaps* presetMaps;  // [MAX_PRESETS], from the heap
+void presetMapsDefault(PresetMaps& p);
 // A pattern to start from when a preset turns to an effect with steps and has none
 void stepsDefault(Steps& s);
 extern Settings settings;

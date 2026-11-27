@@ -38,6 +38,11 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .lim input[type=range]{flex:1;min-width:0}
 .lim .mk{position:absolute;top:100%;width:12px;height:10px;margin:-3px 0 0 -6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none;opacity:.35}
 .lim .mk.set{opacity:1}
+.lim .src{position:absolute;left:0;right:0;top:-3px;height:3px;background:#444;border-radius:2px;pointer-events:none}
+.lim .src .sm{position:absolute;top:-2px;width:3px;height:7px;margin-left:-1px;background:#aaa;cursor:ew-resize;pointer-events:auto;touch-action:none}
+.lim .src .dot{position:absolute;top:-2px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff}
+select.mus{display:block;margin-top:2px;max-width:130px;font-size:11px;padding:0 2px;color:var(--acc);background:transparent;border:1px solid #444;border-radius:4px}
+.chip.live{box-shadow:0 0 0 2px #fff}
 .charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
 .row{display:flex;align-items:center;gap:10px;margin:7px 0}
 .row label{flex:0 0 130px;color:#bbb}
@@ -460,8 +465,10 @@ function presetCard() {
     const C = [[1, 'Calm'], [2, 'Flowing'], [4, 'Beat'], [8, 'Build'], [16, 'Hit']];
     const own = p.character || 0, bits = own || ef.character || 0;
     const chips = h('span', {className: 'chips'});
+    charChips.length = 0;
     C.forEach(([bit, name]) => {
       const c = button(name, H.character, {className: (bits & bit) ? 'chip on' : 'chip'});
+      charChips.push([c, bit]);
       if (!own) c.style.opacity = (bits & bit) ? '.6' : '';  // from the effect: not set by hand yet
       c.onclick = () => {
         let nb = bits ^ bit;
@@ -520,7 +527,7 @@ function presetCard() {
     sliders['p' + j].k = d.k;
     if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
     else if (inBeats && j == ef.speedParam) off(row, 'Timing is Beats: Beats per ' + ef.cycle + ' sets the speed.');
-    musicMarks(row, p.effect, j, d);
+    musicMarks(row, p, j, d);
     rows[j] = row;
     card.append(row);
   });
@@ -661,55 +668,94 @@ function curve(mo) {
 // What the music does to a slider (its role, BOX.roleText: [what moves it, what it does]): a badge
 // under its name, and two bookmarks on its track for the range the music may move it in (at the
 // ends: no limit). Per effect, every preset.
-function musicMarks(row, e, j, d) {
-  const role = (BOX.roleText || {})[d.role];
-  if (!role) return;
+// A slider's map (the box's slider_map.h): what the music does to it, on the slider itself.
+//   the ♪ select under its name: the source (Off, Auto = the slider's rule, or any music source),
+//     and with Event the steps (any value, or that many places at random or in turn)
+//   two ▲ under the track: the target range (where the slider goes; dimmed: the rule's, about the
+//     preset's value; drag to set; double-click: back to the rule's)
+//   a thin line over the track: the source range (two marks; drag) and the signal now (the dot)
+const mapDots = [];  // per slider: the dot, moved by the status (S.music.sig)
+const charChips = [];  // the preset's character buttons and their bits (lit while the music plays it for them)
+function musicMarks(row, p, j, d) {
+  const mp = (p.maps || [])[j];
+  if (!mp) return;
   const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
   if (!label || !r) return;
-  label.append(h('span', {className: 'mus', textContent: '\u266a ' + role[0], title: 'The music moves it. ' + role[1] +
-    ' The two marks under the slider limit how far (drag them in).'}));
-  const all = S.musicLimits || (S.musicLimits = []), lim = all[e] || (all[e] = []);
-  const pr = lim[j] || [null, null];
+  const send = o => { markChanged(S.current); post('/api/preset', Object.assign({index: S.current, map: j}, o))
+    .then(np => { if (np && np.maps) { p.maps = np.maps; S.presets[S.current] = Object.assign(S.presets[S.current], {maps: np.maps}); draw(); } }); };
+  const src = h('select', {className: 'mus'});
+  const opts = [[255, 'Off'], [254, 'Auto: ' + (mp.auto == 255 ? 'none' : MUSIC_SOURCES[mp.auto].replace(/ \(.*/, ''))]]
+    .concat(MUSIC_ORDER.map(i => [i, MUSIC_SOURCES[i]]));
+  opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u266a ' + t})));
+  src.value = mp.source;
+  src.onchange = () => send({source: +src.value});
+  tip(src, H.mapSource);
+  label.append(src);
+  const eff = mp.source == 254 ? mp.auto : mp.source;
+  if (eff == 8) {  // Event: how it jumps
+    const st = h('select', {className: 'mus'});
+    [[0, 'any value'], [2, '2 steps'], [4, '4 steps'], [8, '8 steps'], [130, '2 in turn'], [132, '4 in turn'], [136, '8 in turn']]
+      .forEach(([v, t]) => st.append(h('option', {value: v, textContent: t})));
+    st.value = mp.steps;
+    st.onchange = () => send({source: eff, steps: +st.value});  // setting steps makes the source its own
+    tip(st, H.mapSteps);
+    label.append(st);
+  }
+  if (eff == 255) return;
   const wrap = h('div', {className: 'lim'});
   r.replaceWith(wrap);
   wrap.append(r);
-  const dk = d.k || 1;  // shown per kept (unitView)
+  const dk = d.k || 1;
   const frac = d.log ? v => Math.log(v / d.min) / Math.log(d.max / d.min) : v => (v - d.min) / (d.max - d.min);
+  const unfrac = f => d.log ? d.min * Math.exp(f * Math.log(d.max / d.min)) : d.min + f * (d.max - d.min);
+  const tgt = [mp.from * dk, mp.to * dk];
   const mk = k => {
-    const m = h('span', {className: 'mk', textContent: '\u25b2'});
+    const m = h('span', {className: 'mk' + (mp.set ? ' set' : ''), textContent: '\u25b2'});
     const place = () => {
-      const v = pr[k] != null ? pr[k] * dk : (k ? d.max : d.min);
-      m.style.left = (frac(v) * 100) + '%';
-      m.className = pr[k] != null ? 'mk set' : 'mk';
-      m.title = (k ? 'Music max: ' : 'Music min: ') + (pr[k] != null ? (pr[k] * dk).toFixed(decimals(d.step)) : 'none') + ' (drag; to the end for none)';
+      m.style.left = Math.min(100, Math.max(0, frac(tgt[k]) * 100)) + '%';
+      m.title = (k ? 'Music to: ' : 'Music from: ') + tgt[k].toFixed(decimals(d.step)) + (mp.set ? '' : ' (the rule\u2019s)') + ' \u2014 drag; double-click: the rule\u2019s';
     };
     m.onpointerdown = ev => {
       m.setPointerCapture(ev.pointerId);
-      const move = e2 => {
-        const b = wrap.getBoundingClientRect();
-        let f = Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width));
-        let v = d.log ? d.min * Math.exp(f * Math.log(d.max / d.min)) : d.min + f * (d.max - d.min);
-        v = Math.round(v / d.step) * d.step;
-        if (k == 0 && pr[1] != null) v = Math.min(v, pr[1] * dk);
-        if (k == 1 && pr[0] != null) v = Math.max(v, pr[0] * dk);
-        const atEnd = k ? v >= d.max - d.step / 2 : v <= d.min + d.step / 2;
-        pr[k] = atEnd ? null : v / dk;
+      m.onpointermove = e2 => {
+        const bb = wrap.getBoundingClientRect();
+        tgt[k] = Math.round(unfrac(Math.min(1, Math.max(0, (e2.clientX - bb.left) / bb.width))) / d.step) * d.step;
         place();
       };
-      const up = () => {
-        m.onpointermove = m.onpointerup = null;
-        lim[j] = pr;
-        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
+      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; send({from: tgt[0] / dk, to: tgt[1] / dk}); };
+      ev.preventDefault();
+    };
+    m.ondblclick = () => send({reset: true});
+    place();
+    return m;
+  };
+  // the source range and the signal: a thin line over the track
+  const line = h('div', {className: 'src'});
+  const lo = [mp.lo / 255, mp.hi / 255];
+  const sm = k => {
+    const m = h('span', {className: 'sm'});
+    const place = () => { m.style.left = lo[k] * 100 + '%'; m.title = (k ? 'Signal top: ' : 'Signal bottom: ') + lo[k].toFixed(2) + ' (drag)'; };
+    m.onpointerdown = ev => {
+      m.setPointerCapture(ev.pointerId);
+      m.onpointermove = e2 => {
+        const bb = line.getBoundingClientRect();
+        lo[k] = Math.round(Math.min(1, Math.max(0, (e2.clientX - bb.left) / bb.width)) * 100) / 100;
+        place();
       };
-      m.onpointermove = move; m.onpointerup = up;
+      m.onpointerup = () => { m.onpointermove = m.onpointerup = null; send({lo: Math.round(lo[0] * 255), hi: Math.round(lo[1] * 255)}); };
       ev.preventDefault();
     };
     place();
     return m;
   };
-  wrap.append(mk(0), mk(1));
+  const dot = h('span', {className: 'dot'});
+  line.append(sm(0), sm(1), dot);
+  mapDots[j] = dot;
+  wrap.append(line, mk(0), mk(1));
 }
 
+// The music sources in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
+const MUSIC_ORDER = [20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
   'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)',
   'Countdown (8 bars to the next event)', 'Fill-in (a change is coming)', 'Vocals (on / off)', 'Energy (rekordbox)', 'Next energy (rekordbox)',
@@ -729,14 +775,12 @@ function motionEditor(p, ef, mo, m) {
   const pic = h('div');
   const repaint = () => pic.replaceChildren(curve(mo));
   const byMusic = mo.music != null && mo.music >= 0;
-  if (!byMusic) box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
     if (v == 2) { mo.music = 20; mo.phase = 0; mo.seconds = 1; send({music: 20, phase: 0, seconds: 1}); }  // Volume, the whole signal, to start
     else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
     draw(); }, H.periodIn));
-  // The list in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
-  const ORDER = [20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27]
-    .filter(i => i < MUSIC_SOURCES.length);
+  const ORDER = MUSIC_ORDER;
+  if (!byMusic) box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   const srcRow = select('Music source', ORDER.map(i => MUSIC_SOURCES[i]), byMusic ? Math.max(0, ORDER.indexOf(mo.music)) : 0,
     v => { mo.music = ORDER[v]; send({music: mo.music}); }, H.musicSource);
   if (!byMusic) off(srcRow, 'Period in is not Music.');
@@ -807,6 +851,19 @@ function animateMotions() {
     if (d.step >= 1) v = Math.round(v);
     s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k);
   });
+  {  // the maps' dots: each slider's signal now
+    const sig = (S.music || {}).sig || [];
+    mapDots.forEach((dot, j) => {
+      if (!dot || !dot.isConnected) return;
+      const v = sig[j];
+      dot.style.display = v == null ? 'none' : '';
+      if (v != null) dot.style.left = Math.min(1, Math.max(0, v)) * 100 + '%';
+    });
+  }
+  {  // the character buttons light up while the music plays this preset for them
+    const bits = (S.music || {}).charBits || 0;
+    charChips.forEach(([c, bit]) => c.isConnected && c.classList.toggle('live', !!(bits & bit)));
+  }
   // The sliders the music moves (speed, contrast, background) show where it has them, marked ♪;
   // once it lets go they go back to the preset's own value
   const M = S.music || {};
@@ -1590,6 +1647,8 @@ const H = {
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
   musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  mapSource: 'What the music does to this slider. Auto: its rule (speed with the intensity, size with the section, direction and position on each event). Off: the music leaves it. Or pick any music source: Volume, Low, Kick, Section, Event \u2026 The \u25b2 marks set where it goes, the thin line above how much of the signal counts (the dot: the signal now). Saved with the preset.',
+  mapSteps: 'Event: how the slider jumps on each event. Any value, or that many places across the \u25b2 range, at random or one by one in turn.',
   character: 'What the music may play this preset for, with Pick looks: Calm (breakdowns, vocals without kick), Flowing (bass breaks, grooves with vocals), Beat (grooves, full sections), Build (into a drop), Hit (drops, stops). Dimmed: as its effect; click to set its own (an edit, kept with Save).',
   presetFollow: 'How far the music may move this preset\u2019s sliders (the \u266a ones), times the Music in setting: 0% plays it exactly as set, 100% as the music says, up to 300%. An edit, kept with Save.',
   musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',

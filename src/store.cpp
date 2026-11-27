@@ -24,6 +24,12 @@ Motion (*presetMotion)[MOTIONS] = nullptr;      // what plays
 static Motion (*savedMotion)[MOTIONS] = nullptr;  // as saved
 Steps* presetSteps = nullptr;        // what plays
 static Steps* savedSteps = nullptr;  // as saved
+PresetMaps* presetMaps = nullptr;        // what plays
+static PresetMaps* savedMaps = nullptr;  // as saved
+
+void presetMapsDefault(PresetMaps& p) {
+    for (SliderMap& m : p.m) m = sliderMapDefault();
+}
 // Added and not saved since: its first Save takes a new name in place (it is new anyway)
 static bool fresh[MAX_PRESETS];
 static const Motion MOTION_OFF = {0, SHAPE_SINE, 0, 3, 0, 1, 8, 0};
@@ -161,7 +167,7 @@ int32_t storeDirtyMs() { return dirty ? (int32_t)(millis() - dirtyAt) : -1; }
 // Flash wears with every page NVS erases, and NVS erases a page each time a save fills one. So a
 // save writes only what changed since the last: each part is fingerprinted, and a part with the
 // same fingerprint is not written again. Selecting a preset then writes 12 bytes, not 3 KB.
-enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, PART_PSCH, NUM_PARTS };
+enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, PART_PSCH, PART_SMAP, NUM_PARTS };
 static uint32_t partPrint[NUM_PARTS];
 static bool partKnown[NUM_PARTS];
 static bool verWritten = false;
@@ -193,6 +199,7 @@ static void rememberSaved() {
     partPrint[PART_SPARK] = fingerprint(&sparkleSettings, sizeof(sparkleSettings));
     partPrint[PART_LEVELS] = fingerprint(&levels, sizeof(levels));
     partPrint[PART_STEPS] = fingerprint(savedSteps, presetCount * sizeof(Steps));
+    partPrint[PART_SMAP] = fingerprint(savedMaps, presetCount * sizeof(PresetMaps));
     partPrint[PART_FADE] = fingerprint(&switchFadeBeats, sizeof(switchFadeBeats));
     partPrint[PART_PSCH] = fingerprint(paletteVibes, paletteCount * sizeof(uint16_t));  // the mood-ring stretches
     for (bool& k : partKnown) k = true;
@@ -222,6 +229,7 @@ static void save() {
     putPart(PART_SPARK, "spark", &sparkleSettings, sizeof(sparkleSettings));
     putPart(PART_LEVELS, "lvl", &levels, sizeof(levels));
     putPart(PART_STEPS, "steps", savedSteps, presetCount * sizeof(Steps));
+    putPart(PART_SMAP, "smap", savedMaps, presetCount * sizeof(PresetMaps));
     putPart(PART_FADE, "fade", &switchFadeBeats, sizeof(switchFadeBeats));
     putPart(PART_PSCH, "pvibe", paletteVibes, paletteCount * sizeof(uint16_t));
     if (!orderWritten) {  // after the presets and motions in that order
@@ -403,6 +411,8 @@ bool storeLoad() {
     if (!savedMotion) savedMotion = (Motion (*)[MOTIONS])calloc(MAX_PRESETS, sizeof(Motion) * MOTIONS);
     if (!presetSteps) presetSteps = (Steps*)calloc(MAX_PRESETS, sizeof(Steps));
     if (!savedSteps) savedSteps = (Steps*)calloc(MAX_PRESETS, sizeof(Steps));
+    if (!presetMaps) presetMaps = (PresetMaps*)calloc(MAX_PRESETS, sizeof(PresetMaps));
+    if (!savedMaps) savedMaps = (PresetMaps*)calloc(MAX_PRESETS, sizeof(PresetMaps));
     // Motions have their own key: presets saved before there were motions get none
     for (int i = 0; i < MAX_PRESETS; i++)
         for (int m = 0; m < MOTIONS; m++) presetMotion[i][m] = MOTION_OFF;
@@ -425,6 +435,12 @@ bool storeLoad() {
     }
     // Step patterns have their own key: presets saved before there were any get none
     for (int i = 0; i < MAX_PRESETS; i++) presetSteps[i] = Steps{};
+    for (int i = 0; i < MAX_PRESETS; i++) presetMapsDefault(presetMaps[i]);  // all on Auto (the rules) until saved
+    bool mapsMissing = ok;
+    if (ok && prefs.isKey("smap") && prefs.getBytesLength("smap") == presetCount * sizeof(PresetMaps)) {
+        prefs.getBytes("smap", presetMaps, presetCount * sizeof(PresetMaps));
+        mapsMissing = false;
+    }
     bool stepsMissing = ok;
     if (ok && prefs.isKey("steps") && prefs.getBytesLength("steps") == presetCount * sizeof(Steps)) {
         prefs.getBytes("steps", presetSteps, presetCount * sizeof(Steps));
@@ -479,6 +495,7 @@ bool storeLoad() {
         savedSync[i] = presetSync[i];
         for (int m = 0; m < MOTIONS; m++) savedMotion[i][m] = presetMotion[i][m];
         savedSteps[i] = presetSteps[i];
+        savedMaps[i] = presetMaps[i];
     }
     // Saved as loaded: later saves write only what changes. Anything converted or new is written now.
     if (ok && !old && !palOld) rememberSaved();
@@ -486,6 +503,7 @@ bool storeLoad() {
         partKnown[PART_STEPS] = false;
         storeMarkDirty();
     }
+    if (ok && !old && !palOld && mapsMissing) partKnown[PART_SMAP] = false;  // none saved yet: written with the next save
     if (ok && !old && !palOld && motsOld) {  // write the motions in the new size once
         partKnown[PART_MOTS] = false;
         storeMarkDirty();
@@ -551,7 +569,8 @@ bool presetChanged(int i) {
     if (!samePreset(presets[i], savedPresets[i]) || !sameSync(presetSync[i], savedSync[i])) return true;
     for (int m = 0; m < MOTIONS; m++)
         if (!sameMotion(presetMotion[i][m], savedMotion[i][m])) return true;
-    return memcmp(&presetSteps[i], &savedSteps[i], sizeof(Steps)) != 0;
+    return memcmp(&presetSteps[i], &savedSteps[i], sizeof(Steps)) != 0 ||
+           memcmp(&presetMaps[i], &savedMaps[i], sizeof(PresetMaps)) != 0;
 }
 
 void stepsDefault(Steps& s) {
@@ -581,6 +600,7 @@ int presetSave(int i, bool inPlace) {
     savedSync[i] = presetSync[i];
     for (int m = 0; m < MOTIONS; m++) savedMotion[i][m] = presetMotion[i][m];
     savedSteps[i] = presetSteps[i];
+    savedMaps[i] = presetMaps[i];
     storeMarkDirty();
     return i;
 }
@@ -599,12 +619,14 @@ void presetRevert(int i) {
     presetSync[i] = savedSync[i];
     for (int m = 0; m < MOTIONS; m++) presetMotion[i][m] = savedMotion[i][m];
     presetSteps[i] = savedSteps[i];
+    presetMaps[i] = savedMaps[i];
 }
 
 void presetChangeEffect(int i, uint8_t effect) {
     if (i < 0 || i >= presetCount) return;
     presetSetEffect(presets[i], effect);
     for (int m = 0; m < MOTIONS; m++) presetMotion[i][m] = MOTION_OFF;  // their sliders are gone
+    presetMapsDefault(presetMaps[i]);  // so are their maps
     if (EFFECTS[presets[i].effect].steps) {  // a drum machine: in Beats (8 per pattern, so 1/16 steps)
         presetSync[i].timing = TIMING_BEATS;
         presetSync[i].beatsExp = 3;
@@ -634,12 +656,14 @@ int presetAdd(int from) {
     strlcpy(presets[i].name, name, sizeof(presets[i].name));
     for (int m = 0; m < MOTIONS; m++) presetMotion[i][m] = presetMotion[from][m];
     presetSteps[i] = presetSteps[from];
+    presetMaps[i] = presetMaps[from];
     fresh[i] = true;
     autoSettings.skip &= ~(1u << i);  // a new preset is in Auto
     savedPresets[i] = presets[i];  // a new preset is saved as it is
     savedSync[i] = presetSync[i];
     for (int m = 0; m < MOTIONS; m++) savedMotion[i][m] = presetMotion[i][m];
     savedSteps[i] = presetSteps[i];
+    savedMaps[i] = presetMaps[i];
     storeMarkDirty();
     return i;
 }
@@ -659,9 +683,13 @@ bool presetDelete(int i) {
         }
         presetSteps[k] = presetSteps[k + 1];
         savedSteps[k] = savedSteps[k + 1];
+        presetMaps[k] = presetMaps[k + 1];
+        savedMaps[k] = savedMaps[k + 1];
     }
     presetCount--;
     presetSteps[presetCount] = savedSteps[presetCount] = Steps{};
+    presetMapsDefault(presetMaps[presetCount]);
+    savedMaps[presetCount] = presetMaps[presetCount];
     presetSync[presetCount] = savedSync[presetCount] = SYNC_DEFAULT;
     fresh[presetCount] = false;
     {  // the In Auto bits after i move down one
@@ -679,6 +707,7 @@ bool presetMove(int from, int to) {
     for (int m = 0; m < MOTIONS; m++) { mo[m] = presetMotion[from][m]; smo[m] = savedMotion[from][m]; }
     const bool fr = fresh[from];
     const Steps st = presetSteps[from], sst = savedSteps[from];
+    const PresetMaps mp = presetMaps[from], smp = savedMaps[from];
     const Preset p = presets[from], sp = savedPresets[from];
     const PresetSync y = presetSync[from], sy = savedSync[from];
     const int d = to > from ? 1 : -1;
@@ -694,10 +723,14 @@ bool presetMove(int from, int to) {
         }
         presetSteps[k] = presetSteps[k + d];
         savedSteps[k] = savedSteps[k + d];
+        presetMaps[k] = presetMaps[k + d];
+        savedMaps[k] = savedMaps[k + d];
     }
     presets[to] = p;
     presetSteps[to] = st;
     savedSteps[to] = sst;
+    presetMaps[to] = mp;
+    savedMaps[to] = smp;
     presetSync[to] = y;
     savedPresets[to] = sp;
     savedSync[to] = sy;

@@ -96,112 +96,52 @@ void musicSetLimit(int e, int j, float lo, float hi) {
     limHi[e * MAXP + j] = hi;
 }
 
-// A value the music set, inside the slider's Music limits
-static float limited(int e, int j, float v) {
-    float lo, hi;
-    if (!musicLimit(e, j, lo, hi)) return v;
-    if (!isnan(lo) && v < lo) v = lo;
-    if (!isnan(hi) && v > hi) v = hi;
-    return v;
-}
 
 
-// 0..1, the same for the same phrase, event and slider (every play, every box)
-static float seeded(uint32_t a, uint32_t b, uint32_t c) {
-    uint32_t h = a * 2654435761u ^ b * 40503u ^ c * 2246822519u;
-    h ^= h >> 15;
-    h *= 2246822519u;
-    h ^= h >> 13;
-    return (h & 0xFFFF) / 65535.f;
-}
+// The slider maps (slider_map.h): each slider of the playing preset moved by its map, unless an
+// Animation moves it (yours) or Beats timing gives its speed to the beat. drivenSig: each map's
+// signal now, for the page
+static float drivenSig[MAXP];
 
-// Structural sliders: cuts on the bar line (the section and the event count change only there)
-static void structure(int e, const EffectDef& def, float* pp, uint32_t animated, uint32_t linked, uint32_t& mask) {
-    const float depth = musicSettings.depth * presetFollow(settings.current);  // the master times the preset's own
-    if (!musicAnalysed() || depth <= 0) return;
-    const uint8_t* bl = musicBlock();
-    const uint8_t sec = bl[10] & 7, seed = bl[5], events = bl[14];
-    const float g = fminf(1.f, depth);
-    // Per section: size factor, count step, colour shift (share of the range)
-    static const float SIZE[5] = {1.f, 1.4f, 1.15f, 0.85f, 0.7f};
-    static const int COUNT[5] = {0, -1, 0, 0, 1};
-    static const float COLOUR[5] = {0.f, -0.2f, -0.1f, 0.1f, 0.2f};
-    const int s = sec <= 4 ? sec : 0;
-    static const float TURNS[6] = {45, 90, 180, -45, -90, -135};
-    for (int j = 0; j < def.n; j++) {
-        if ((linked | animated) >> j & 1) continue;  // an animated slider is yours: the director leaves it alone
-        const ParamDef& d = def.params[j];
-        const float span = d.max - d.min;
-        float v = pp[j];
-        switch (effectsParamRole(e, j)) {
-            case ROLE_SIZE:  // and a little seeded variety per section and phrase
-                v *= 1.f + (SIZE[s] - 1.f) * g;
-                v *= 1.f + (seeded(seed, sec, j) - 0.5f) * 0.3f * g;
-                break;
-            case ROLE_COUNT:
-                if (!COUNT[s]) continue;
-                v += COUNT[s];
-                break;
-            case ROLE_COLOUR:
-                if (!COLOUR[s]) continue;
-                v += COLOUR[s] * span * g;
-                break;
-            case ROLE_DIRECTION:  // each event turns it
-                if (!events) continue;
-                v += TURNS[(int)(seeded(seed, events, j) * 5.999f)] * g;
-                while (v > d.max) v -= 360;
-                while (v < d.min) v += 360;
-                break;
-            case ROLE_POSITION:  // each event a new spot, in the middle 60% of the range
-                if (!events || (animated >> j & 1)) continue;
-                v += ((d.min + span * (0.2f + 0.6f * seeded(seed, events, j + 16))) - v) * g;
-                break;
-            default: continue;
-        }
-        v = limited(e, j, constrain(v, d.min, d.max));
-        if (d.step >= 1) v = roundf(v);
-        pp[j] = v;
-        drivenVal[j] = v;
-        mask |= 1u << j;
+static uint8_t smRole(ParamRole r) {
+    switch (r) {
+        case ROLE_SPEED: return SM_ROLE_SPEED;
+        case ROLE_CONTRAST: return SM_ROLE_CONTRAST;
+        case ROLE_SOFTNESS: return SM_ROLE_SOFTNESS;
+        case ROLE_BACKGROUND: return SM_ROLE_BACKGROUND;
+        case ROLE_SIZE: return SM_ROLE_SIZE;
+        case ROLE_COUNT: return SM_ROLE_COUNT;
+        case ROLE_COLOUR: return SM_ROLE_COLOUR;
+        case ROLE_DIRECTION: return SM_ROLE_DIRECTION;
+        case ROLE_POSITION: return SM_ROLE_POSITION;
+        default: return SM_ROLE_NONE;
     }
 }
+uint8_t musicSliderRole(int e, int j) { return smRole(effectsParamRole(e, j)); }
 
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked) {
-    const float x = (musicIntensity() - 0.5f) * musicSettings.depth * presetFollow(settings.current);  // -0.5 .. 0.5 at 100%
-    const float b = musicBuild();  // 0..1 rising into the drop
+uint32_t musicDrivenSignals(float* out) {
+    memcpy(out, drivenSig, sizeof(drivenSig));
+    return drivenMask;
+}
+
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked, double beat) {
     drivenEffect = e;
     uint32_t mask = 0;
-    structure(e, def, pp, animated, linked, mask);
-    if (fabsf(x) < 1e-4f && b <= 0) {
-        drivenMask = mask;
-        return;
-    }
-    for (int j = 0; j < def.n; j++) {
-        const ParamDef& d = def.params[j];
-        const float span = d.max - d.min;
-        if ((linked | animated) >> j & 1) continue;  // an animated slider is yours
-        const ParamRole role = effectsParamRole(e, j);
-        float v = pp[j];
-        switch (role) {
-            case ROLE_SPEED:  // a quarter as fast in the quietest bars, four times in the fullest
-                if (beatsTiming && j == def.speedParam) continue;
-                v *= exp2f(4.f * x + 2.f * b);
-                break;
-            case ROLE_CONTRAST: v += x * span + b * span * 0.3f; break;  // harder gaps when full
-            case ROLE_SOFTNESS: v -= x * span + b * span * 0.3f; break;  // crisper when full, hazy when quiet
-            case ROLE_BACKGROUND: v -= x * span * 0.6f; break;           // a glow when quiet, black when full
-            default: continue;
+    const int i = settings.current;
+    const float follow = musicSettings.depth * presetFollow(i);  // the master times the preset's own
+    if (presetMaps && i >= 0 && i < presetCount && follow > 0)
+        for (int j = 0; j < def.n; j++) {
+            if ((linked | animated) >> j & 1) continue;  // an animated slider is yours
+            if (beatsTiming && j == def.speedParam) continue;  // its speed is the beat's
+            const ParamDef& d = def.params[j];
+            float v, sig;
+            if (!sliderMapApply(presetMaps[i].m[j], musicSliderRole(e, j), pp[j], d.min, d.max, d.step >= 1, follow, beat, v, sig))
+                continue;
+            pp[j] = v;
+            drivenVal[j] = v;
+            drivenSig[j] = sig;
+            mask |= 1u << j;
         }
-        // Speed may go past the slider's own range (up to 4 times its ends): the music needs more
-        // room than a hand-set slider; the rest stay inside their sliders
-        if (role == ROLE_SPEED)
-            pp[j] = constrain(v, d.min < 0 ? d.min * 4 : d.min, d.max > 0 ? d.max * 4 : d.max);
-        else
-            pp[j] = constrain(v, d.min, d.max);
-        pp[j] = limited(e, j, pp[j]);
-        drivenVal[j] = pp[j];
-        mask |= 1u << j;
-    }
     drivenMask = mask;
 }
 

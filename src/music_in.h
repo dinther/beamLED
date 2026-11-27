@@ -18,7 +18,9 @@ struct EffectDef;
 // their position is left alone, a direction still turns.
 // linked: sliders an Animation moves by the music (bit j): left to it, not driven again.
 // Every slider the music moves stays inside its Music limits (musicLimit), when set.
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked);
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked, double beat);
+uint8_t musicSliderRole(int e, int j);  // the slider's role as the maps know it (SM_ROLE_*)
+uint32_t musicDrivenSignals(float* out);  // each moved slider's signal now (MAXP values), for the page
 // Music limits: per effect and slider, the range the music may move it in (NAN = no limit).
 // Saved under NVS key "mlim".
 void musicLimitsLoad();
