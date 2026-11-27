@@ -234,13 +234,45 @@ function throttle(k, fn) {
   setTimeout(() => { const f = pend[k]; delete pend[k]; if (typeof f == 'function') throttle(k, f); }, 120);
 }
 
-// Sliders by key, so a change pushed by the board moves them in place (no redraw)
+// ---- A rate slider follows the preset's Timing: Time is seconds, Tempo and Beats are per beat.
+// Each box keeps one unit (the one in the slider's name: LaserBoks per beat, beamLED per second);
+// the page shows the other where the timing calls for it, counting a beat as 0.5 s (120 BPM), so
+// switching the timing keeps the look at 120 BPM. Read from the unit in brackets:
+//   beats/x  -> s/x (x0.5)    rounds/bar -> rounds/min (x30)    x/beat -> x/s (x2)        [per beat, shown in Time]
+//   x/s -> x/beat (x0.5)      rpm -> deg/beat (x3)    Hz -> per beat (x0.5)    s -> beats (x2)   [per second, in Tempo and Beats]
+// Animations' From and To and the music's limits on such a slider show the same unit
+function unitView(d, timing) {
+  const v = {name: d.name, min: d.min, max: d.max, step: d.step, def: d.def, help: d.help, role: d.role, k: 1};
+  const m = /^(.*)\(([^)]*)\)\s*$/.exec(d.name);
+  if (!m) return v;
+  const u = m[2], time = timing == 0;
+  let r = null, x;
+  if ((x = /^beats\/(.+)$/.exec(u))) r = ['s/' + x[1], 0.5, true];
+  else if (u == 'rounds/bar') r = ['rounds/min', 30, true];
+  else if ((x = /^(.+)\/beat$/.exec(u))) r = [x[1] + '/s', 2, true];
+  else if (u == 'rpm') r = ['deg/beat', 3, false];
+  else if (u == 'Hz') r = ['per beat', 0.5, false];
+  else if ((x = /^(.+)\/s$/.exec(u))) r = [x[1] + '/beat', 0.5, false];
+  else if (u == 's') r = ['beats', 2, false];
+  if (!r || r[2] != time) return v;
+  const k = r[1], st = d.step * k;
+  return Object.assign(v, {name: m[1] + '(' + r[0] + ')', min: d.min * k, max: d.max * k, step: st, def: d.def * k, k,
+    help: d.help + ' Timing ' + (time ? 'Time: shown in seconds (a beat as 0.5 s).' : 'Tempo or Beats: shown per beat (0.5 s at 120 BPM).')});
+}
+// The view of preset p's slider j (as its timing shows it)
+const viewOf = (p, j) => {
+  const ef = S.effects[p.effect];
+  return unitView(ef.params[j], ef.cycle ? p.timing : Math.min(p.timing, 1));
+};
+
+// Sliders by key, so a change pushed by the board moves them in place (no redraw). k: the shown
+// value per value kept (unitView); 1 for most
 let sliders = {};
 function slider(label, min, max, step, val, fmt, onin, help, key) {
   const o = h('output', {textContent: fmt(val)});
   const r = h('input', {type: 'range', min, max, step, value: val});
   r.oninput = () => { o.textContent = fmt(+r.value); onin(+r.value); };
-  if (key) sliders[key] = {r, o, fmt};
+  if (key) sliders[key] = {r, o, fmt, k: 1};
   return tip(h('div', {className: 'row'}, h('label', {textContent: label}), r, o), help);
 }
 function select(label, items, val, onch, help) {
@@ -446,17 +478,20 @@ function presetCard() {
   if (BOX.afterTiming) card.append(...BOX.afterTiming(p, ef, inBeats));
   const motions = p.motions || [];
   const rows = [], moved = j => motions.some(mo => mo.target == j + 1);
-  ef.params.forEach((d, j) => {
+  ef.params.forEach((d0, j) => {
     const by = motions.findIndex(mo => mo.target == j + 1);
-    const row = slider(d.name, d.min, d.max, d.step, p.params[j],
+    const d = viewOf(p, j), num = v => +v.toFixed(decimals(d.step));  // as the timing shows it
+    const row = slider(d.name, d.min, d.max, d.step, p.params[j] * d.k,
       v => v.toFixed(decimals(d.step)),
-      v => {
+      u => {
+        const v = u / d.k;  // kept in the box's own unit
         p.params[j] = v; paramDeps(); markChanged(S.current);
-        if (BOX.sendParam) BOX.sendParam(p, j, v, d);
+        if (BOX.sendParam) BOX.sendParam(p, j, v, d0);
         else throttle('p' + j, () => post('/api/preset', {index: S.current, params: p.params}));
       },
-      d.help + ' (' + d.min + ' to ' + d.max + ', default ' + d.def + ')' +
+      d.help + ' (' + num(d.min) + ' to ' + num(d.max) + ', default ' + num(d.def) + ')' +
         (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j);
+    sliders['p' + j].k = d.k;
     if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
     else if (inBeats && j == ef.speedParam) off(row, 'Timing is Beats: Beats per ' + ef.cycle + ' sets the speed.');
     musicMarks(row, p.effect, j, d);
@@ -597,14 +632,15 @@ function musicMarks(row, e, j, d) {
   const wrap = h('div', {className: 'lim'});
   r.replaceWith(wrap);
   wrap.append(r);
+  const dk = d.k || 1;  // shown per kept (unitView)
   const frac = v => (v - d.min) / (d.max - d.min);
   const mk = k => {
     const m = h('span', {className: 'mk', textContent: '\u25b2'});
     const place = () => {
-      const v = pr[k] != null ? pr[k] : (k ? d.max : d.min);
+      const v = pr[k] != null ? pr[k] * dk : (k ? d.max : d.min);
       m.style.left = (frac(v) * 100) + '%';
       m.className = pr[k] != null ? 'mk set' : 'mk';
-      m.title = (k ? 'Music max: ' : 'Music min: ') + (pr[k] != null ? (+pr[k]).toFixed(decimals(d.step)) : 'none') + ' (drag; to the end for none)';
+      m.title = (k ? 'Music max: ' : 'Music min: ') + (pr[k] != null ? (pr[k] * dk).toFixed(decimals(d.step)) : 'none') + ' (drag; to the end for none)';
     };
     m.onpointerdown = ev => {
       m.setPointerCapture(ev.pointerId);
@@ -613,10 +649,10 @@ function musicMarks(row, e, j, d) {
         let f = Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width));
         let v = d.min + f * (d.max - d.min);
         v = Math.round(v / d.step) * d.step;
-        if (k == 0 && pr[1] != null) v = Math.min(v, pr[1]);
-        if (k == 1 && pr[0] != null) v = Math.max(v, pr[0]);
+        if (k == 0 && pr[1] != null) v = Math.min(v, pr[1] * dk);
+        if (k == 1 && pr[0] != null) v = Math.max(v, pr[0] * dk);
         const atEnd = k ? v >= d.max - d.step / 2 : v <= d.min + d.step / 2;
-        pr[k] = atEnd ? null : v;
+        pr[k] = atEnd ? null : v / dk;
         place();
       };
       const up = () => {
@@ -637,14 +673,14 @@ const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (thro
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});
-  box.append(select('Animation ' + (m + 1), ['Off'].concat(ef.params.map(d => d.name)), mo.target, v => {
+  box.append(select('Animation ' + (m + 1), ['Off'].concat(ef.params.map((d, j) => viewOf(p, j).name)), mo.target, v => {
     mo.target = v;
     if (v) { const d = ef.params[v - 1]; mo.from = d.min; mo.to = d.max; }
     send({target: v, from: mo.from, to: mo.to}); draw();
   }, H.motion));
   // A motion that is Off shows only its selector: picking a slider is what brings its settings
   if (!mo.target || mo.target > ef.params.length) return box;
-  const d = ef.params[mo.target - 1], fmt = v => v.toFixed(decimals(d.step));
+  const d = viewOf(p, mo.target - 1), fmt = v => v.toFixed(decimals(d.step));  // shown as the slider is
   const pic = h('div');
   const repaint = () => pic.replaceChildren(curve(mo));
   box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
@@ -662,8 +698,8 @@ function motionEditor(p, ef, mo, m) {
   if (byMusic) { off(secRow, 'Period in is Music.'); off(beatRow, 'Period in is Music.'); }
   else off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
   box.append(secRow, beatRow);
-  box.append(slider('From', d.min, d.max, d.step, mo.from, fmt, v => { mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from));
-  box.append(slider('To', d.min, d.max, d.step, mo.to, fmt, v => { mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to));
+  box.append(slider('From', d.min, d.max, d.step, mo.from * d.k, fmt, u => { const v = u / d.k; mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from));
+  box.append(slider('To', d.min, d.max, d.step, mo.to * d.k, fmt, u => { const v = u / d.k; mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to));
   box.append(slider('Phase', 0, 1, 0.01, mo.phase, v => v.toFixed(2), v => { mo.phase = v; repaint(); throttle('mp' + m, () => send({phase: v})); }, H.phase));
   repaint();
   box.append(tip(pic, H.shape));
@@ -1108,7 +1144,7 @@ function moveSlider(key, v) {
   const s = sliders[key];
   if (!s) return redraw();
   if (held && document.activeElement == s.r) return;  // being dragged here
-  s.r.value = v; s.o.textContent = s.fmt(v);
+  s.r.value = v * s.k; s.o.textContent = s.fmt(v * s.k);  // v as kept; shown in the slider's unit
 }
 const reload = () => { reloadDue = true; settle(); };
 
