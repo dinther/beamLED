@@ -718,10 +718,14 @@ function motionEditor(p, ef, mo, m) {
   const byMusic = mo.music != null && mo.music >= 0;
   if (!byMusic) box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
-    if (v == 2) { mo.music = 0; mo.phase = 0; mo.seconds = 1; send({music: 0, phase: 0, seconds: 1}); }  // the whole signal to start
+    if (v == 2) { mo.music = 20; mo.phase = 0; mo.seconds = 1; send({music: 20, phase: 0, seconds: 1}); }  // Volume, the whole signal, to start
     else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
     draw(); }, H.periodIn));
-  const srcRow = select('Music source', MUSIC_SOURCES, byMusic ? mo.music : 0, v => { mo.music = v; send({music: v}); }, H.musicSource);
+  // The list in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
+  const ORDER = [20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27]
+    .filter(i => i < MUSIC_SOURCES.length);
+  const srcRow = select('Music source', ORDER.map(i => MUSIC_SOURCES[i]), byMusic ? Math.max(0, ORDER.indexOf(mo.music)) : 0,
+    v => { mo.music = ORDER[v]; send({music: mo.music}); }, H.musicSource);
   if (!byMusic) off(srcRow, 'Period in is not Music.');
   box.append(srcRow);
   const secRow = slider('Period (s)', 0.5, 120, 0.5, mo.seconds, v => v.toFixed(1), v => { mo.seconds = v; throttle('ms' + m, () => send({seconds: v})); }, H.periodSec);
