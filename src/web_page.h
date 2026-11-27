@@ -833,6 +833,22 @@ function animateMotions() {
     if (d.step >= 1) v = Math.round(v);
     s.r.value = v; s.o.textContent = s.fmt(v);
   });
+  // The sliders the music moves (speed, contrast, background) show where it has them, marked ♪;
+  // once it lets go they go back to the preset's own value
+  const M = S.music || {};
+  const drive = M.drive && M.effect == p.effect ? M.drive : [];
+  const animated = new Set(p.motions.filter(mo => mo.target && mo.target <= ef.params.length).map(mo => mo.target - 1));
+  ef.params.forEach((d, j) => {
+    const s = sliders['p' + j];
+    if (!s || animated.has(j)) return;
+    const v = drive[j];
+    if (v != null) {
+      if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
+      s.r.value = v; s.o.textContent = s.fmt(v) + ' ♪'; s.driven = true;
+    } else if (s.driven) {
+      s.driven = false; s.r.value = p.params[j]; s.o.textContent = s.fmt(p.params[j]);
+    }
+  });
 }
 requestAnimationFrame(animateMotions);
 

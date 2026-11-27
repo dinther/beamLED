@@ -9,6 +9,7 @@
 #include <lwip/sockets.h>
 #include <nvs.h>
 
+#include "effects.h"
 #include "engine.h"
 #include "link_clock.h"
 #include "music_in.h"
@@ -277,6 +278,20 @@ static void statusJson(JsonObject o) {
     m["packets"] = musicPackets();
     m["depth"] = musicSettings.depth;
     m["intensity"] = roundf(musicIntensity() * 100) / 100;
+    // The sliders the music moves, as they are now (null: as the preset has them), for the page
+    {
+        int de;
+        float dv[MAXP];
+        const uint32_t mask = musicDriven(de, dv);
+        if (mask && de >= 0 && de < NUM_EFFECTS) {
+            m["effect"] = de;
+            JsonArray dr = m["drive"].to<JsonArray>();
+            for (int j = 0; j < EFFECTS[de].n; j++) {
+                if (mask >> j & 1) dr.add(roundf(dv[j] * 1000) / 1000);
+                else dr.add(nullptr);
+            }
+        }
+    }
     m["text"] = musicStatusText();
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);

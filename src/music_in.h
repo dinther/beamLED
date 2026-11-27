@@ -40,8 +40,12 @@ float musicIntensity();
 // Once a frame, before rendering: speed, contrast, softness and background sliders of effect `e`
 // in pp (after the preset's Animations) moved by the intensity, inside each slider's range.
 // beatsTiming: the effect's speed slider is replaced by the beat cycle and left alone.
+// Speed x0.25 .. x4, contrast and softness +-50% of the range, background +-30%.
 struct EffectDef;
 void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float dt);
+// For the page: the sliders the last frame moved (bit j = slider j) and their values, in the
+// sliders' units; effect: which effect they belong to
+uint32_t musicDriven(int& effect, float* out);  // out: MAXP values
 uint32_t musicPackets();      // blocks taken in since power-up
 uint32_t musicSource();       // the sender's IPv4 address (as IPAddress's uint32), 0 before any
 String musicStatusText();     // one line for the page
