@@ -627,6 +627,8 @@ function animateMotions() {
       if (mo.curve) f = Math.pow(f, Math.pow(2, mo.curve / 4));
       if (mo.toggle) f = f >= 0.5 ? 1 : 0;
       const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
+      const tl = typeof targetLines != 'undefined' && targetLines[m];  // the Target range's live line (mapping.js)
+      if (tl && tl.now.isConnected) tl.now.style.left = Math.min(1, Math.max(0, (v * tl.k - tl.lo) / (tl.hi - tl.lo))) * 100 + '%';
       s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k) + ' \u266a'; return;
     }
     const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on

@@ -756,6 +756,8 @@ function animateMotions() {
       if (mo.curve) f = Math.pow(f, Math.pow(2, mo.curve / 4));
       if (mo.toggle) f = f >= 0.5 ? 1 : 0;
       const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
+      const tl = typeof targetLines != 'undefined' && targetLines[m];  // the Target range's live line (mapping.js)
+      if (tl && tl.now.isConnected) tl.now.style.left = Math.min(1, Math.max(0, (v * tl.k - tl.lo) / (tl.hi - tl.lo))) * 100 + '%';
       s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k) + ' \u266a'; return;
     }
     const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on
@@ -1278,7 +1280,7 @@ function live(take = false) {
 //   Target range: the slider's own range, two marks: where the slider goes (From .. To; they may
 //                 cross: the slider then moves the other way)
 //   Toggle, Filter, Curve: in the shape byte (the firmware packs them; see music_block.h)
-const signalLines = [];
+const signalLines = [], targetLines = [];  // the live lines: the signal, and where it puts the slider
 function rangeRow(label, lo, hi, a, b, fmt, onChange, help, live) {
   const strip = h('div', {className: 'sig'});
   const band = h('div', {className: 'band'}), now = h('div', {className: 'now'});
@@ -1322,7 +1324,8 @@ function musicMapping(box, mo, m, d, send) {
     (a, b) => { mo.phase = a; mo.seconds = b; send({phase: a, seconds: b}); }, H.sourceRange, now => signalLines[m] = now));
   const k = d.k || 1, f = x => (+x).toFixed(decimals(d.step));
   box.append(rangeRow('Target range', d.min, d.max, mo.from * k, mo.to * k, f,
-    (a, b) => { mo.from = a / k; mo.to = b / k; send({from: mo.from, to: mo.to}); }, H.targetRange));
+    (a, b) => { mo.from = a / k; mo.to = b / k; send({from: mo.from, to: mo.to}); }, H.targetRange,
+    now => targetLines[m] = {now, lo: d.min, hi: d.max, k}));
   const tog = h('input', {type: 'checkbox', checked: !!mo.toggle});
   tog.onchange = () => { mo.toggle = tog.checked; send({toggle: tog.checked}); };
   box.append(field('Toggle', tog, H.mapToggle));
