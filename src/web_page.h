@@ -242,7 +242,7 @@ function unitView(d, timing) {
   // A wide range above zero (the top 40 times the bottom or more) moves on a log scale: as fine
   // at the bottom as at the top, in proportion
   const v = {name: d.name, min: d.min, max: d.max, step: d.step, def: d.def, help: d.help, role: d.role, k: 1,
-    log: d.min > 0 && d.max >= 40 * d.min && d.maxPer == null};
+    log: d.min > 0 && d.max >= 40 * d.min && d.maxPer == null && d.maxOf == null};
   const m = /^(.*)\(([^)]*)\)\s*$/.exec(d.name);
   if (!m) return v;
   const u = m[2], time = timing == 0;
@@ -506,13 +506,14 @@ function presetCard() {
     card.append(row);
   });
   // A slider whose top depends on another (maxPer: max / that slider's value, e.g. Drift's arc
-  // length up to 360 / arcs): its top follows, and a value above it shows at the top (the box
+  // length up to 360 / arcs; maxOf: that slider's value, e.g. Piano's key up to the keys): its top follows, and a value above it shows at the top (the box
   // draws it so too); the value itself stays
   function topsFollow() {
     ef.params.forEach((d0, j) => {
       const s = sliders['p' + j];
-      if (d0.maxPer == null || !s) return;
-      const top = d0.max / Math.max(1, p.params[d0.maxPer]), v = Math.min(p.params[j], top);
+      if ((d0.maxPer == null && d0.maxOf == null) || !s) return;
+      const top = d0.maxOf != null ? Math.max(d0.min, Math.min(d0.max, p.params[d0.maxOf]))  // up to that slider's value
+        : d0.max / Math.max(1, p.params[d0.maxPer]), v = Math.min(p.params[j], top);
       s.r.max = top * s.k;
       if (!(held && document.activeElement == s.r)) s.r.value = v * s.k;
       s.o.textContent = s.fmt(v * s.k);
