@@ -356,6 +356,17 @@ static void statusJson(JsonObject o) {
                 (musicFresh() ? " · LEDs: " + String(musicRoleName(musicRole(MUSIC_GROUP_LED))) : "");
     m["role"] = musicRoleName(musicRole(MUSIC_GROUP_LED));
     m["charBits"] = musicCharacter();  // what the music asks for now (CHAR_* bits)
+            {   // each map's last second, 20 a second: the signal and the slider (0..255 of its range), to play back
+                JsonArray ta = m["trace"].to<JsonArray>();
+                for (int j = 0; j < MAXP; j++) {
+                    uint8_t raw[SignalTrace::MAX], out[SignalTrace::MAX];
+                    const int n = musicMapTrace(j, raw, out);
+                    if (!n) { ta.add(nullptr); continue; }
+                    JsonArray a = ta.add<JsonArray>();
+                    JsonArray r = a.add<JsonArray>(), q = a.add<JsonArray>();
+                    for (int k = 0; k < n; k++) r.add(raw[k]), q.add(out[k]);
+                }
+            }
     m["vibe"] = musicVibe();  // the mood ring's position (-1: none)
     m["vibeName"] = musicVibeName(musicVibe());
     m["palette"] = musicPlayingPalette;

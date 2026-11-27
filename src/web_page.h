@@ -41,7 +41,7 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .lim .src{position:absolute;left:0;right:0;top:-3px;height:3px;background:#444;border-radius:2px;pointer-events:none}
 .lim .src .sm{position:absolute;top:-2px;width:3px;height:7px;margin-left:-1px;background:#aaa;cursor:ew-resize;pointer-events:auto;touch-action:none}
 .lim .src .dot{position:absolute;top:-2px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff}
-select.mus{display:block;margin-top:2px;max-width:130px;font-size:11px;padding:0;color:var(--acc);background:transparent;border:0;border-bottom:1px solid var(--acc);border-radius:0;appearance:none;-webkit-appearance:none;cursor:pointer}
+select.mus{display:block;width:max-content;margin-top:2px;max-width:130px;font-size:11px;padding:0;color:var(--acc);background:transparent;border:0;border-bottom:1px solid var(--acc);border-radius:0;appearance:none;-webkit-appearance:none;cursor:pointer}
 select.mus option{background:#222;color:#eee}
 .chip.live{box-shadow:0 0 0 2px #fff}
 .charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
@@ -851,50 +851,34 @@ function animateMotions() {
     if (d.step >= 1) v = Math.round(v);
     s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k);
   });
-  {  // the maps' dots: each slider's signal now
-    const sig = (S.music || {}).sig || [];
-    mapDots.forEach((dot, j) => {
-      if (!dot || !dot.isConnected) return;
-      const v = sig[j];
-      dot.style.display = v == null ? 'none' : '';
-      if (v != null) dot.style.left = Math.min(1, Math.max(0, v)) * 100 + '%';
-    });
-  }
   {  // the character buttons light up while the music plays this preset for them
     const bits = (S.music || {}).charBits || 0;
     charChips.forEach(([c, bit]) => c.isConnected && c.classList.toggle('live', !!(bits & bit)));
   }
-  // The sliders the music moves (speed, contrast, background) show where it has them, marked ♪;
-  // once it lets go they go back to the preset's own value
-  const M = S.music || {};
-  const drive = M.drive && M.effect == p.effect ? M.drive : [];
+  // The sliders the maps move: played back from the box's recording, a second behind (20 a second);
+  // once the music lets go they go back to the preset's own value
   const animated = new Set(p.motions.filter(mo => mo.target && mo.target <= ef.params.length).map(mo => mo.target - 1));
   ef.params.forEach((d, j) => {
-    const s = sliders['p' + j];
+    const s = sliders['p' + j], dot = mapDots[j];
     if (!s || animated.has(j)) return;
-    const v = drive[j];
-    if (v != null) {
-      if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
-      s.r.value = s.pos(v * s.k); s.driven = true;
-      // The note says what moved it: the channel, its value, and the change from the preset's own
-      const base = p.params[j], pct = Math.round((M.intensity || 0) * 100);
-      const letter = (M.roles || '')[j];
-      const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background', z: 'size', n: 'count',
-                    o: 'colour', d: 'direction', p: 'position'}[letter] || 'slider';
-      const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base * s.k)
-        : s.fmt(v * s.k) + ' instead of the preset’s ' + s.fmt(base * s.k);
-      const why = 'zno'.includes(letter) ? 'the section (' + (M.section || '?') + ', music block channel 11) sets the ' + role
-        : 'dp'.includes(letter) ? 'the last event (number ' + M.events + ', music block channel 15) sets the ' + role
-        : 'intensity ' + pct + '% (music block channel 12)' + ('sck'.includes(letter) ? ' and a build' : '') + ' moves the ' + role;
-      const tipText = 'Music: ' + why + ': ' + how;
-      if (!s.note) { s.note = h('span', {className: 'note', textContent: ' ♪'}); }
-      s.note.title = tipText;
-      s.o.textContent = s.fmt(v * s.k); s.o.append(s.note);
-    } else if (s.driven) {
-      s.driven = false; s.r.value = s.pos(p.params[j] * s.k); s.o.textContent = s.fmt(p.params[j] * s.k);
+    const rec = mapClock.tr[j];
+    if (!rec || !rec[0].length) {
+      if (dot && dot.isConnected) dot.style.display = 'none';
+      if (s.driven && performance.now() - mapClock.t > 1500) {
+        s.driven = false; s.r.value = s.pos(p.params[j] * s.k); s.o.textContent = s.fmt(p.params[j] * s.k);
+      }
+      return;
     }
+    const k = Math.min(rec[0].length - 1, Math.floor((performance.now() - mapClock.t) / 50));
+    if (dot && dot.isConnected) { dot.style.display = ''; dot.style.left = rec[0][k] / 2.55 + '%'; }
+    if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
+    let v = d.min + (d.max - d.min) * rec[1][k] / 255;
+    if (d.step >= 1) v = Math.round(v);
+    s.r.value = s.pos(v * s.k); s.driven = true;
+    s.o.textContent = s.fmt(v * s.k) + ' \u266a';
   });
 }
+let mapClock = {t: 0, tr: []};  // the maps' recordings (status) and when they came
 requestAnimationFrame(animateMotions);
 
 // Where each colour sits, 0..1: the palette's own, or evenly spaced
@@ -1355,6 +1339,7 @@ function live(take = false) {
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
       S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
+      mapClock = {t: performance.now(), tr: (st.music || {}).trace || []};
       Object.assign(S, st);
       if (changed) redraw(); else showStatus();
     } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {

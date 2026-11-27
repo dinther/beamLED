@@ -1,4 +1,6 @@
 #include "music_in.h"
+#include "signal_map.h"
+#include "slider_map.h"
 
 #include <Preferences.h>
 #include <math.h>
@@ -102,6 +104,9 @@ void musicSetLimit(int e, int j, float lo, float hi) {
 // Animation moves it (yours) or Beats timing gives its speed to the beat. drivenSig: each map's
 // signal now, for the page
 static float drivenSig[MAXP];
+static SignalTrace mapTrace[MAXP];  // 20 a second, for the page
+
+int musicMapTrace(int j, uint8_t* raw, uint8_t* out) { return j >= 0 && j < MAXP ? mapTrace[j].take(raw, out) : 0; }
 
 static uint8_t smRole(ParamRole r) {
     switch (r) {
@@ -140,6 +145,7 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32
             pp[j] = v;
             drivenVal[j] = v;
             drivenSig[j] = sig;
+            mapTrace[j].add(sig, d.max > d.min ? (v - d.min) / (d.max - d.min) : 0, millis());
             mask |= 1u << j;
         }
     drivenMask = mask;
