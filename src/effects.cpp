@@ -1176,7 +1176,7 @@ const EffectDef EFFECTS[] = {
      rolling, false, "band", 0,
      "Wide soft bands rolling across the layout."},
     {"Searchlights", 5,
-     {{"Speed", 0, 1.5f, 0.3f, 0.01f, "Wander speed. 0 = still."},
+     {{"Speed", 0, 6, 0.3f, 0.01f, "Wander speed. 0 = still."},
       {"Beam radius (%)", 10, 60, 24, 1, "Beam radius, % of the shorter side.", 1},
       {"Beams", 1, 5, 3, 1, "Number of beams, each its own palette colour."},
       {"Softness", 0, 1, 0.6f, 0.01f, "0 = even disc, 1 = bright only at the centre."},

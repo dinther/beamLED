@@ -20,7 +20,7 @@ struct MusicSettings {
     uint8_t enabled = 0;
     uint16_t universe = 100;  // sACN numbering, 1..63999 (100: clear of the LED rows on 0-29)
     uint16_t address = 1;   // the block's start address, 1..512 - 16
-    float depth = 1;        // how far the music moves the sliders: 0 = not at all, 1 = full
+    float depth = 1;        // how far the music moves the sliders: 0 = not at all, 1 = normal, up to 3
                             // (added later: a 6-byte save loads it as 1)
 };
 extern MusicSettings musicSettings;

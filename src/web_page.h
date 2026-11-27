@@ -282,7 +282,7 @@ const H = {
   music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
   musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
-  musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 1 = half speed in the quietest bars, double in the fullest. Needs a track with an audio analysis.',
+  musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
   latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
@@ -1220,7 +1220,7 @@ function musicCard() {
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Music in'}), btn), H.music),
     field('Universe', uni, H.musicUniverse),
     field('Address', adr, H.musicAddress),
-    slider('Follow the music', 0, 1, 0.05, M.depth != null ? M.depth : 1, v => Math.round(v * 100) + '%',
+    slider('Follow the music', 0, 3, 0.05, M.depth != null ? M.depth : 1, v => Math.round(v * 100) + '%',
       v => { M.depth = v; throttle('md', () => post('/api/music', {depth: v})); }, H.musicDepth),
     h('div', {className: 'hint', id: 'music'}));
 }

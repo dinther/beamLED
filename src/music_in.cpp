@@ -40,7 +40,7 @@ void musicLoad() {
     musicSettings.enabled = musicSettings.enabled ? 1 : 0;
     musicSettings.universe = constrain(musicSettings.universe, 1, 63999);
     musicSettings.address = constrain(musicSettings.address, 1, 512 - MUSIC_CHANNELS + 1);
-    if (!(musicSettings.depth >= 0 && musicSettings.depth <= 1)) musicSettings.depth = 1;
+    if (!(musicSettings.depth >= 0 && musicSettings.depth <= 3)) musicSettings.depth = 1;
 }
 
 void musicSave() {
@@ -216,7 +216,12 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float 
             case ROLE_BACKGROUND: v -= x * span * 0.6f; break;   // a glow when quiet, black when full
             default: continue;
         }
-        pp[j] = constrain(v, d.min, d.max);
+        // Speed may go past the slider's own range (up to 4 times its ends): the music needs more
+        // room than a hand-set slider; the rest stay inside their sliders
+        if (effectsParamRole(e, j) == ROLE_SPEED)
+            pp[j] = constrain(v, d.min < 0 ? d.min * 4 : d.min, d.max > 0 ? d.max * 4 : d.max);
+        else
+            pp[j] = constrain(v, d.min, d.max);
         drivenVal[j] = pp[j];
         mask |= 1u << j;
     }
