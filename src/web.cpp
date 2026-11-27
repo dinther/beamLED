@@ -376,7 +376,7 @@ static void effectsTail(ChunkOut& out) {
             q["step"] = pd.step;
             q["def"] = pd.def;
             const char r[2] = {j < (int)strlen(roles) ? roles[j] : '.', 0};
-            q["role"] = r;
+            q["role"] = String(r);  // copied: r is reused for the next slider
         }
         if (i) out.write(',');
         serializeJson(d, out);
