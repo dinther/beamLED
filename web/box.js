@@ -4,6 +4,22 @@ let N;
 // What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
 const BOX = {
   name: 'beamLED',
+  // The settings file: everything on the board, network included (so the hotspot password too)
+  file: {
+    key: 'beamled',
+    name: () => N.name || 'beamled',
+    savedNote: 'The file holds the hotspot password.',
+    loadHelp: 'Replaces everything on this board with the file, saves it and restarts. Tap twice.',
+    summary: d => {
+      const o = d.output || {}, n = d.network || {}, y = d.layout || {};
+      return d.presets.length + ' presets, ' + d.palettes.length + ' palettes' +
+        (y.ny ? ', ' + y.ny + ' rows of ' + y.nx + ' LEDs' : '') +
+        (o.target ? ', Art-Net to ' + o.target : '') +
+        (n.fallback != null ? (n.fixed ? ', fixed IP ' : ', fallback IP ') + (n.fallback || 'automatic') : '') +
+        '. Loading replaces everything on this board.';
+    },
+    restore: (d, text) => fetch('/api/restore', {method: 'POST', body: text}).then(r => { if (!r.ok) return r.text().then(t => { throw new Error(t); }); }),
+  },
   effectLabel: 'Effect',
   wsPath: '/',
   switchFade: true,  // presets change with a fade (Auto's Switch fade)
@@ -291,16 +307,8 @@ function draw() {
 
   app.append(...presetsSection(), ...presetCard());
 
-  app.append(heading('Palettes', H.palettes));
-  const pc = h('div', {className: 'card'});
-  S.palettes.forEach((q, i) => pc.append(paletteEditor(q, i)));
-  {
-    const add = button('+ Add palette', H.palAddPalette, {className: 'pal-add'});
-    add.onclick = () => post('/api/palettes', {add: S.palettes.length - 1}).then(st => { S = Object.assign(st, {effects: S.effects}); draw(); });
-    if (S.palettes.length >= (S.maxPalettes || 16)) off(add, 'all ' + (S.maxPalettes || 16) + ' palettes used.');
-    pc.append(add);
-  }
-  app.append(pc);
+  app.append(...palettesSection());
+
 
   app.append(h('h2', {textContent: 'Output'}));
   const tgt = h('input', {type: 'text', value: S.target});
@@ -325,22 +333,8 @@ function draw() {
   app.append(heading('Settings file', H.backup));
   app.append(backupCard());
 
-  app.append(heading('Status', H.status));
-  const stats = h('dl', {className: 'stats'});
-  for (const [k, label] of [['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'], ['wifi', 'WiFi'], ['link', 'Ableton Link'], ['heap', 'Free memory']])
-    stats.append(h('dt', {textContent: label}), h('dd', {id: 'st-' + k}));
-  const rs = button('Restart', H.restart);
-  let rsArmed = 0;
-  rs.onclick = () => {
-    if (Date.now() - rsArmed > 3000) {  // first tap asks, a second within 3 s restarts
-      rsArmed = Date.now(); rs.textContent = 'Restart now?'; rs.className = 'warn';
-      setTimeout(() => { if (Date.now() - rsArmed >= 3000) { rs.textContent = 'Restart'; rs.className = ''; } }, 3100);
-      return;
-    }
-    rs.disabled = true; rs.textContent = 'Restarting…';
-    post('/api/restart', {});
-  };
-  app.append(h('div', {className: 'card'}, stats, h('div', {className: 'btns'}, rs)));
+  app.append(...statusSection([['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'],
+    ['wifi', 'WiFi'], ['link', 'Ableton Link'], ['heap', 'Free memory']]));
   applyFolds(app);
   showStatus();
   previewSync();
@@ -349,156 +343,6 @@ function draw() {
 
 
 
-function paletteEditor(q, i) {
-  if (!q.stops || q.stops.length != q.colors.length) q.stops = evenStops(q.colors.length);
-  if (!q.mids || q.mids.length != q.colors.length - 1) q.mids = Array(q.colors.length - 1).fill(0.5);
-  const box = h('div', {className: 'pal'});
-  const sw = tip(h('div', {className: 'sw'}), H.palStops);
-  const paint = () => sw.style.background = palGrad(q);
-  const send = () => throttle('pal' + i, () => post('/api/palette', {index: i, name: q.name, colors: q.colors, stops: q.stops, mids: q.mids}));
-  const nm = tip(h('input', {type: 'text', value: q.name, maxLength: 15}), H.palName);
-  nm.onchange = () => { q.name = nm.value; send(); draw(); };
-  box.append(nm);
-  {  // the director's colour schemes this palette belongs to
-    const names = ['Warm', 'Fire', 'Dusk', 'Cool', 'Ice', 'Nature', 'White', 'Party'];
-    const chips = h('span', {className: 'chips'});
-    names.forEach((n, k) => {
-      const bit = 1 << (k + 1);
-      const c = button(n, H.palScheme, {className: (q.schemes & bit) ? 'chip on' : 'chip'});
-      c.onclick = () => { q.schemes = (q.schemes || 0) ^ bit; c.className = (q.schemes & bit) ? 'chip on' : 'chip';
-        post('/api/palette', {index: i, schemes: q.schemes}); };
-      chips.append(c);
-    });
-    box.append(chips);
-  }
-  {
-    const del = button('✕', H.palDelete, {className: 'del'});
-    del.setAttribute('aria-label', 'Delete palette ' + q.name);
-    let armed = null;
-    del.onclick = () => {
-      if (armed) { clearTimeout(armed); post('/api/palettes', {delete: i}).then(st => { S = Object.assign(st, {effects: S.effects}); draw(); }); return; }
-      del.textContent = 'Delete?'; del.className = 'del warn';
-      armed = setTimeout(() => { armed = null; del.textContent = '✕'; del.className = 'del'; }, 3000);
-    };
-    if (S.palettes.length <= 1) off(del, 'the only palette.');
-    box.append(del);
-  }
-  // Click the bar to add a colour there, in the colour the palette already has at that point
-  // (so nothing changes until it is picked). Up to 5 colours.
-  const hex = c => [1, 3, 5].map(k => parseInt(c.substr(k, 2), 16));
-  const colourAt = t => {
-    let k = 0;
-    while (k < q.stops.length - 1 && q.stops[k + 1] < t) k++;
-    if (t <= q.stops[0]) return q.colors[0];
-    if (k >= q.stops.length - 1) return q.colors[q.colors.length - 1];
-    const a = hex(q.colors[k]), b = hex(q.colors[k + 1]), span = q.stops[k + 1] - q.stops[k];
-    let f = span > 0 ? (t - q.stops[k]) / span : 0;
-    const m = q.mids[k];
-    if (m != null && Math.abs(m - 0.5) > 1e-3 && f > 0 && f < 1) f = Math.pow(f, Math.log(0.5) / Math.log(m));
-    return '#' + a.map((v, n) => Math.round(v + (b[n] - v) * f).toString(16).padStart(2, '0')).join('');
-  };
-  sw.onpointerdown = e => {
-    if (e.target != sw || q.colors.length >= 7) return;
-    const r = sw.getBoundingClientRect();
-    const t = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 1000) / 1000;
-    let j = 0;
-    while (j < q.stops.length && q.stops[j] <= t) j++;
-    const n0 = q.colors.length;
-    q.colors.splice(j, 0, colourAt(t));
-    q.stops.splice(j, 0, t);
-    // the stretch it lands in splits in two, each blended straight
-    if (j == 0) q.mids.unshift(0.5); else if (j >= n0) q.mids.push(0.5); else q.mids.splice(j - 1, 1, 0.5, 0.5);
-    send(); markers();
-  };
-  // A colour goes when its marker is dragged off the bar (or with Delete); at least 2 stay
-  const remove = j => {
-    if (q.colors.length <= 2) return;
-    const n0 = q.colors.length;
-    q.colors.splice(j, 1); q.stops.splice(j, 1);
-    // its two stretches become one, blended straight
-    if (j == 0) q.mids.shift(); else if (j == n0 - 1) q.mids.pop(); else q.mids.splice(j - 1, 2, 0.5);
-    send(); paint(); markers();
-  };
-  // The colour markers on the bar: tap one for its colour picker, drag it to move its colour
-  // along the palette (kept between its neighbours)
-  // The midpoint diamonds under the bar, one per stretch between two colours
-  const midHandle = j => {
-    const at = () => (q.stops[j] + q.mids[j] * (q.stops[j + 1] - q.stops[j])) * 100 + '%';
-    const d = tip(h('div', {className: 'mid' + (Math.abs(q.mids[j] - 0.5) > 1e-3 ? ' set' : ''), tabIndex: 0, role: 'slider'}),
-      H.palMid + ' (between colours ' + (j + 1) + ' and ' + (j + 2) + ': ' + q.mids[j].toFixed(2) + ')');
-    d.setAttribute('aria-label', 'Midpoint between colours ' + (j + 1) + ' and ' + (j + 2));
-    d.style.left = at();
-    const set = m => {
-      q.mids[j] = Math.round(Math.min(0.98, Math.max(0.02, m)) * 100) / 100;
-      d.style.left = at(); d.classList.toggle('set', Math.abs(q.mids[j] - 0.5) > 1e-3); paint(); send();
-    };
-    d.ondblclick = () => set(0.5);
-    d.onkeydown = e => {
-      if (e.key == 'ArrowLeft' || e.key == 'ArrowRight') { e.preventDefault(); set(q.mids[j] + (e.key == 'ArrowRight' ? 0.02 : -0.02)); }
-      else if (e.key == 'Home') { e.preventDefault(); set(0.5); }
-    };
-    d.onpointerdown = e => {
-      e.preventDefault(); e.stopPropagation(); d.setPointerCapture(e.pointerId); d.classList.add('drag');
-      d.onpointermove = ev => {
-        const r = sw.getBoundingClientRect(), span = q.stops[j + 1] - q.stops[j];
-        if (span <= 0) return;
-        set(((ev.clientX - r.left) / r.width - q.stops[j]) / span);
-      };
-      d.onpointerup = () => { d.onpointermove = null; d.classList.remove('drag'); };
-    };
-    return d;
-  };
-  const markers = () => {
-    // The diamonds, kept so a dragged colour takes its two neighbours along (each stays the same
-    // share of its stretch, between its two colours)
-    const mh = q.colors.slice(0, -1).map((c, j) => midHandle(j));
-    const follow = k => { if (mh[k]) mh[k].style.left = (q.stops[k] + q.mids[k] * (q.stops[k + 1] - q.stops[k])) * 100 + '%'; };
-    sw.replaceChildren(...mh, ...q.colors.map((c, j) => {
-      const mk = tip(h('div', {className: 'stop', tabIndex: 0, role: 'button'}), H.palColour + ' (colour ' + (j + 1) + ' of ' + q.colors.length + ')');
-      mk.setAttribute('aria-label', 'Colour ' + (j + 1) + ' of ' + q.colors.length);
-      mk.style.left = (q.stops[j] * 100) + '%';
-      mk.style.background = c;
-      // The picker belongs to the marker and opens next to it; picking repaints in place, so
-      // the open picker stays open
-      const ci = h('input', {type: 'color', value: c, tabIndex: -1});
-      ci.oninput = () => { q.colors[j] = ci.value; mk.style.background = ci.value; paint(); send(); };
-      mk.append(ci);
-      // Focused while open, so the page holds its redraws until the picker closes
-      const pick = () => { ci.focus({preventScroll: true}); try { if (ci.showPicker) ci.showPicker(); else ci.click(); } catch (e) { ci.click(); } };
-      mk.onkeydown = e => {
-        if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); pick(); }
-        else if (e.key == 'Delete' || e.key == 'Backspace') { e.preventDefault(); remove(j); }
-      };
-      mk.onpointerdown = e => {
-        if (e.target == ci) return;
-        e.preventDefault(); mk.setPointerCapture(e.pointerId);
-        const x0 = e.clientX, y0 = e.clientY;
-        let moved = false, outside = false;
-        mk.onpointermove = ev => {
-          if (!moved && Math.abs(ev.clientX - x0) < 4 && Math.abs(ev.clientY - y0) < 4) return;  // a tap so far
-          moved = true; mk.classList.add('drag');
-          const r = sw.getBoundingClientRect();
-          // Pulled well away from the bar: let go there to remove this colour
-          outside = q.colors.length > 2 && (ev.clientY > r.bottom + 36 || ev.clientY < r.top - 36);
-          mk.classList.toggle('off', outside);
-          const lo = j > 0 ? q.stops[j - 1] : 0, hi = j < q.stops.length - 1 ? q.stops[j + 1] : 1;
-          q.stops[j] = Math.round(Math.min(hi, Math.max(lo, (ev.clientX - r.left) / r.width)) * 1000) / 1000;
-          mk.style.left = (q.stops[j] * 100) + '%'; follow(j - 1); follow(j); paint(); send();
-        };
-        mk.onpointerup = () => {
-          mk.onpointermove = null; mk.classList.remove('drag');
-          if (outside) remove(j);
-          else if (!moved) pick();
-        };
-      };
-      return mk;
-    }));
-  };
-  paint();
-  markers();
-  box.append(sw);
-  return box;
-}
 
 function layoutCard() {
   const L = S.layout;
@@ -615,62 +459,6 @@ function networkCard() {
 
 // Settings file: download everything as one file, or load one (it replaces everything, then the
 // board restarts). The file holds the hotspot password: keep it like a password.
-function backupCard() {
-  const msg = h('div', {className: 'hint'});
-  const dl = button('Download settings file', H.backup);
-  dl.onclick = async () => {
-    try {
-      const r = await fetch('/api/backup');
-      if (!r.ok) throw new Error(await r.text());
-      const text = await r.text();
-      const day = new Date().toISOString().slice(0, 10);
-      const a = h('a', {href: URL.createObjectURL(new Blob([text], {type: 'application/json'})),
-                        download: (N.name || 'beamled') + '-settings-' + day + '.json'});
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      msg.textContent = 'Saved. The file holds the hotspot password.';
-    } catch (e) { msg.textContent = 'Could not download: ' + e.message; }
-  };
-  const file = h('input', {type: 'file', accept: '.json,application/json', id: 'settingsFile'});
-  const load = button('Load and restart', 'Replaces everything on this board with the file, saves it and restarts. Tap twice.');
-  const noFile = 'no file chosen.';
-  off(load, noFile);
-  let text = null, armed = 0;
-  file.onchange = async () => {
-    text = null; load.textContent = 'Load and restart'; load.className = ''; off(load, noFile);
-    const f = file.files && file.files[0];
-    if (!f) { msg.textContent = ''; return; }
-    try {
-      const t = await f.text(), d = JSON.parse(t);
-      if (d.beamled != 1 || !Array.isArray(d.presets) || !Array.isArray(d.palettes)) throw new Error('not a beamLED settings file');
-      const o = d.output || {}, n = d.network || {}, y = d.layout || {};
-      msg.textContent = d.presets.length + ' presets, ' + d.palettes.length + ' palettes' +
-        (y.ny ? ', ' + y.ny + ' rows of ' + y.nx + ' LEDs' : '') +
-        (o.target ? ', Art-Net to ' + o.target : '') +
-        (n.fallback != null ? (n.fixed ? ', fixed IP ' : ', fallback IP ') + (n.fallback || 'automatic') : '') +
-        '. Loading replaces everything on this board.';
-      text = t; on(load);
-    } catch (e) { msg.textContent = 'Can’t use this file: ' + e.message; off(load, 'unusable file.'); }
-  };
-  load.onclick = async () => {
-    if (!text) return;
-    if (Date.now() - armed > 3000) {  // first tap asks, a second within 3 s loads
-      armed = Date.now(); load.textContent = 'Load now?'; load.className = 'warn';
-      setTimeout(() => { if (Date.now() - armed >= 3000) { load.textContent = 'Load and restart'; load.className = ''; } }, 3100);
-      return;
-    }
-    load.disabled = true; load.textContent = 'Loading…';
-    try {
-      const r = await fetch('/api/restore', {method: 'POST', body: text});
-      if (!r.ok) throw new Error(await r.text());
-      msg.textContent = 'Loaded. The board restarts; this page reconnects by itself.';
-    } catch (e) { msg.textContent = 'Not loaded: ' + e.message; load.disabled = false; load.textContent = 'Load and restart'; load.className = ''; }
-  };
-  return h('div', {className: 'card'},
-    h('div', {className: 'btns'}, dl),
-    h('div', {className: 'row'}, h('label', {textContent: 'Load a file', htmlFor: 'settingsFile'}), file),
-    h('div', {className: 'btns'}, load), msg);
-}
 
 // Ableton's guidelines: name it "Ableton Link" in full, its state as Enabled / Disabled
 function linkCard() {
@@ -689,56 +477,20 @@ function linkCard() {
 }
 
 // Music in: the director's block over sACN
-function musicCard() {
-  const M = S.music || {enabled: false, universe: 100, address: 1};
-  const btn = button(M.enabled ? 'Enabled' : 'Disabled', H.music, {className: M.enabled ? 'on' : ''});
-  btn.onclick = () => { M.enabled = !M.enabled; post('/api/music', {enabled: M.enabled}).then(st => { Object.assign(S, st); draw(); }); };
-  const pickBtn = button(M.pick ? 'Enabled' : 'Disabled', H.musicPick, {className: M.pick ? 'on' : ''});
-  pickBtn.onclick = () => { M.pick = !M.pick; post('/api/music', {pick: M.pick}).then(st => { Object.assign(S, st); draw(); }); };
-  const hitsBtn = button(M.hits !== false ? 'Enabled' : 'Disabled', H.musicHits, {className: M.hits !== false ? 'on' : ''});
-  hitsBtn.onclick = () => { M.hits = M.hits === false; post('/api/music', {hits: M.hits}).then(st => { Object.assign(S, st); draw(); }); };
-  const testDrop = button('Test drop', H.musicTest), testStop = button('Test stop', H.musicTest);
-  testDrop.onclick = () => post('/api/music', {test: 'drop'});
-  testStop.onclick = () => post('/api/music', {test: 'stop'});
-  const uni = h('input', {type: 'number', min: 1, max: 63999, step: 1, value: M.universe});
-  uni.onchange = () => post('/api/music', {universe: +uni.value});
-  const adr = h('input', {type: 'number', min: 1, max: 496, step: 1, value: M.address});
-  adr.onchange = () => post('/api/music', {address: +adr.value});
-  return h('div', {className: 'card'},
-    tip(h('div', {className: 'row'}, h('label', {textContent: 'Music in'}), btn), H.music),
-    field('Universe', uni, H.musicUniverse),
-    field('Address', adr, H.musicAddress),
-    tip(h('div', {className: 'row'}, h('label', {textContent: 'Pick looks'}), pickBtn), H.musicPick),
-    slider('Accents', 0, 1, 0.05, M.accents != null ? M.accents : 0.4, v => Math.round(v * 100) + '%',
-      v => { M.accents = v; throttle('ma', () => post('/api/music', {accents: v})); }, H.musicAccents),
-    tip(h('div', {className: 'row'}, h('label', {textContent: 'Hits'}), hitsBtn), H.musicHits),
-    tip(h('div', {className: 'btns'}, testDrop, testStop), H.musicTest),
-    slider('Follow the music', 0, 3, 0.05, M.depth != null ? M.depth : 1, v => Math.round(v * 100) + '%',
-      v => { M.depth = v; throttle('md', () => post('/api/music', {depth: v})); }, H.musicDepth),
-    h('div', {className: 'hint', id: 'music'}));
-}
 
 function showStatus() {
   const L = S.link || {};
-  const st = (k, t) => { const e = document.getElementById('st-' + k); if (e) e.textContent = t; };
+  const st = stat;
   st('frames', S.fps + ' fps · render ' + S.renderMs + ' ms');
   st('temp', S.tempC != null ? Math.round(S.tempC) + ' °C (chip)' : '');
   st('net', S.net || '');
   st('wifi', S.wifi || '');
   st('link', !L.enabled ? 'Disabled' : (L.peers > 0 ? L.peers + ' peer' + (L.peers == 1 ? '' : 's') : 'no peers') + ' · ' + (L.bpm || 120) + ' BPM');
-  if (S.uptime != null) {
-    const u = S.uptime, d = Math.floor(u / 86400), hr = Math.floor(u / 3600) % 24, mi = Math.floor(u / 60) % 60;
-    st('up', (d ? d + ' d ' : '') + (d || hr ? hr + ' h ' : '') + mi + ' min · started by ' + (S.resetReason || '?'));
-  }
-  st('heap', S.heap != null ? Math.round(S.heap / 1024) + ' KB' : '');
+  showShared();  // running, memory, Auto's count, the music's line
   const pe = document.getElementById('peers');
   if (pe) pe.textContent = L.enabled ? (L.peers > 0 ? L.peers + ' peer' + (L.peers == 1 ? '' : 's') : 'no peers') : '';
   const b = document.getElementById('bpm');
   if (b && document.activeElement != b) b.value = L.bpm;
-  const al = document.getElementById('autoLeft');
-  if (al) al.textContent = S.autoLeft >= 0 ? 'next in ' + (S.auto && S.auto.inBars ? Math.ceil(S.autoLeft) + ' bar' + (Math.ceil(S.autoLeft) == 1 ? '' : 's') : Math.ceil(S.autoLeft) + ' s') : '';
-  const mu = document.getElementById('music');
-  if (mu) mu.textContent = (S.music && S.music.text) || '';
   const o = document.getElementById('osc');
   if (o) o.textContent = S.osc || '';
 }

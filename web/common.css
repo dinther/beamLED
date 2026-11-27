@@ -58,3 +58,22 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 #elsewhere .card{max-width:360px;text-align:center}
 #elsewhere p{margin:6px 0 14px}
 #tip{position:fixed;z-index:9;display:none;bottom:0;box-sizing:border-box;max-height:40vh;overflow:auto;background:#2b2b2b;color:#eee;border-top:2px solid var(--acc);border-radius:10px 10px 0 0;box-shadow:0 -4px 18px #000a;padding:10px 16px calc(10px + env(safe-area-inset-bottom));font-size:14px;line-height:1.45;user-select:text}
+.pal{padding:6px 0 8px;border-bottom:1px solid var(--line)}
+.pal .l1,.pal .l2{display:flex;flex-wrap:nowrap;align-items:center;gap:10px}
+.pal .l2{margin-top:6px}
+.pal input[type=text]{flex:0 0 110px;width:110px}
+.pal select{flex:0 0 110px;width:110px;padding-right:2px;padding:3px 6px;font-size:13px}
+.pal .sw{flex:1 1 auto;min-width:80px;height:16px;border-radius:4px;position:relative;margin:6px 12px;touch-action:none;cursor:copy}
+.pal .played{flex:1 1 auto;min-width:60px;height:8px;border-radius:4px;margin:0 12px}
+.pal .del{flex:0 0 auto;padding:4px 10px}
+.pal .vibe{flex:0 0 auto;display:flex;gap:3px}
+.pal .vibe button{padding:2px 6px;font-size:11px;border-radius:5px;color:var(--dim)}
+.pal .vibe button.on{color:#000}
+.pal .l3{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 0 120px}
+.pal .l3 button{padding:2px 6px;font-size:11px;border-radius:5px;color:var(--dim)}
+.pal .l3 button.on{color:#000}
+@media (max-width:520px){.pal .l3{margin-left:0}}
+@media (max-width:520px){.pal .l2{flex-wrap:wrap}.pal .played{order:3;flex-basis:100%;margin:4px 0 0}}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
+.stats dt{color:var(--dim)}
+.stats dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
