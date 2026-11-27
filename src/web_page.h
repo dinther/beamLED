@@ -41,7 +41,8 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .lim .src{position:absolute;left:0;right:0;top:-3px;height:3px;background:#444;border-radius:2px;pointer-events:none}
 .lim .src .sm{position:absolute;top:-2px;width:3px;height:7px;margin-left:-1px;background:#aaa;cursor:ew-resize;pointer-events:auto;touch-action:none}
 .lim .src .dot{position:absolute;top:-2px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff}
-select.mus{display:block;margin-top:2px;max-width:130px;font-size:11px;padding:0 2px;color:var(--acc);background:transparent;border:1px solid #444;border-radius:4px}
+select.mus{display:block;margin-top:2px;max-width:130px;font-size:11px;padding:0;color:var(--acc);background:transparent;border:0;border-bottom:1px solid var(--acc);border-radius:0;appearance:none;-webkit-appearance:none;cursor:pointer}
+select.mus option{background:#222;color:#eee}
 .chip.live{box-shadow:0 0 0 2px #fff}
 .charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
 .row{display:flex;align-items:center;gap:10px;margin:7px 0}
