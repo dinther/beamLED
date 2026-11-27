@@ -39,6 +39,9 @@ static bool countKnown = false;
 static uint8_t lastCount = 0;
 static bool dropPending = false, stopPending = false;
 static uint32_t dropUs = 0;   // the last drop (for the Drop source, hits or not)
+static uint32_t stopUs = 0;   // the last one-bar stop (for the Stop source)
+static bool stopSeen = false;
+static uint8_t ownGroup = MUSIC_GROUP_LED;
 static bool dropSeen = false;
 
 // This frame
@@ -124,14 +127,16 @@ static bool take(const uint8_t* p, int len) {
     if (universe != musicSettings.universe) return false;
     const int count = (p[123] << 8 | p[124]) - 1;  // slots after the start code
     const int from = musicSettings.address - 1;
-    if (count < from + MUSIC_CHANNELS || len < 126 + from + MUSIC_CHANNELS) return false;
+    const int got = count - from < MUSIC_CHANNELS ? count - from : MUSIC_CHANNELS;  // an older, shorter block: the rest 0
+    if (got < MUSIC_CHANNELS_MIN || len < 126 + from + got) return false;
     const uint8_t seq = p[111];
     // Out of order (an older packet arriving late): skipped, as E1.31 says (-20 < diff <= 0)
     const int8_t diff = (int8_t)(seq - lastSeq);
     if (have && diff <= 0 && diff > -20) return false;
     lastSeq = seq;
     const uint8_t prevAccents = block[16];
-    memcpy(block, p + 126 + from, MUSIC_CHANNELS);
+    memcpy(block, p + 126 + from, got);
+    if (got < MUSIC_CHANNELS) memset(block + got, 0, MUSIC_CHANNELS - got);
     // A drum's bit going on is its hit
     const uint32_t now = micros();
     for (int d = 0; d < 3; d++)
@@ -140,7 +145,7 @@ static bool take(const uint8_t* p, int len) {
     // learns the count, so joining mid-track fires nothing.
     if (countKnown && block[14] != lastCount) {
         if (block[13] == EVENT_DROP) dropPending = true, dropUs = now, dropSeen = true;
-        if (block[13] == EVENT_STOP) stopPending = true;
+        if (block[13] == EVENT_STOP) stopPending = true, stopUs = now, stopSeen = true;
     }
     lastCount = block[14];
     countKnown = true;
@@ -363,6 +368,11 @@ float musicSource(int src, double beat) {
         case 1: return musicBuild();
         case 5: return (float)(beat - floor(beat));
         case 6: { const double b = beat / 4; return (float)(b - floor(b)); }
+        case 12: return musicFresh() && (block[9] & 0x80) ? 1.f : 0.f;  // fill-in (rekordbox)
+        case 14: return musicFresh() ? block[6] / 255.f : 0.f;           // energy (rekordbox)
+        case 15: return musicFresh() ? block[7] / 255.f : 0.f;           // next energy
+        case 18: return musicFresh() ? fminf(1.f, fmaxf(0.f, (musicBpm() - 60.f) / 120.f)) : 0.f;
+        case 20: case 21: case 22: case 23: return musicFresh() ? block[17 + (src - 20)] / 255.f : 0.f;
         default: break;
     }
     if (!musicAnalysed()) return 0.f;
@@ -389,9 +399,27 @@ float musicSource(int src, double beat) {
             const float beats = block[3] * 4.f;
             return beats > 0 ? fminf(1.f, (block[2] + block[1] / 256.f) / beats) : 0.f;
         }
-        default: return 0.f;
+        case 11: {  // rising over the 8 bars before the next event (channel 16: bars to it, 15 = 15 or more)
+            if (!(block[15] >> 4)) return 0.f;
+            const float inBar = ((block[2] % 4) + block[1] / 256.f) / 4.f;
+            const float left = (block[15] & 15) - inBar;
+            return left >= 8 ? 0.f : left <= 0 ? 1.f : 1.f - left / 8.f;
+        }
+        case 13: return (block[10] & 0x08) ? 1.f : 0.f;  // vocals
+        case 16: return musicRoleLevel(ownGroup);
+        case 17: return musicVibe() < 0 ? 0.f : musicVibe() / 255.f;
+        case 19: {  // the stopped bar
+            if (!stopSeen) return 0.f;
+            const float age = (uint32_t)(micros() - stopUs) * 1e-6f;
+            return age < 4 * 60.f / musicBpm() ? 1.f : 0.f;
+        }
+        default:
+            if (src >= 20 && src <= 27) return block[17 + (src - 20)] / 255.f;  // 18-25: levels, stems
+            return 0.f;
     }
 }
+
+void musicSetGroup(uint8_t group) { ownGroup = group; }
 
 void musicTestHit(const char* kind) {
     if (!strcmp(kind, "drop")) dropPending = true;

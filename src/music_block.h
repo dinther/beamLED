@@ -20,7 +20,10 @@
 #pragma once
 #include <Arduino.h>
 
-constexpr int MUSIC_CHANNELS = 17;
+// 25 channels: the 17 below plus 18-21 volume, low, mid, high (rekordbox's waveform, every frame)
+// and 22-25 the stem levels drums, bass, other, vocals (per bar). A block of only the first 17 (an
+// older director) is taken too: the rest read 0
+constexpr int MUSIC_CHANNELS = 25, MUSIC_CHANNELS_MIN = 17;
 
 struct MusicSettings {
     uint8_t enabled = 0;
@@ -97,7 +100,12 @@ const char* musicRoleName(uint8_t role);
 //   5 Beat (through each beat)  6 Bar (through each bar)  7 Section (breakdown 0, bass break 1/3,
 //   groove 2/3, full 1)  8 Event (a new value, the same on every box, on each event, held)
 //   9 Drop (1 on a drop's downbeat for a quarter beat, then down over a beat)  10 Phrase (through each phrase)
-constexpr int MUSIC_SOURCES = 11;
+//  11 Countdown (rises over the 8 bars before the next event)  12 Fill-in (rekordbox: a change is coming)
+//  13 Vocals (on or off)  14 Energy and 15 Next energy (rekordbox, per phrase)  16 Role (this box's: off 0
+//  .. lead 1)  17 Vibe (the position on the mood ring)  18 Tempo (60 .. 180 BPM)  19 Stop (1 for the
+//  stopped bar)  20 Volume  21 Low  22 Mid  23 High  24 Drums  25 Bass  26 Other  27 Vocal level
+constexpr int MUSIC_SOURCES = 28;
+void musicSetGroup(uint8_t group);  // this box's group (MUSIC_GROUP_*), for the Role source
 float musicSource(int src, double beat);  // beat: the box's beat count (Beat, Bar)
 
 // Fires a hit now as if the block had sent it ("drop" or "stop"), to judge it without waiting for

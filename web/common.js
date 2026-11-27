@@ -568,7 +568,10 @@ function musicMarks(row, e, j, d) {
 }
 
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
-  'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)'];
+  'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)',
+  'Countdown (8 bars to the next event)', 'Fill-in (a change is coming)', 'Vocals (on / off)', 'Energy (rekordbox)', 'Next energy (rekordbox)',
+  'Role (this box: off … lead)', 'Vibe (mood ring)', 'Tempo (60 … 180 BPM)', 'Stop (the stopped bar)',
+  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)'];
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});

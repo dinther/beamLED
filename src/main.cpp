@@ -494,6 +494,7 @@ void setup() {
     if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
     musicLoad("beamled");
+    musicSetGroup(MUSIC_GROUP_LED);
     musicLimitsLoad();
     effectsInit();
     netBegin(config);
