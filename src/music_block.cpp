@@ -49,6 +49,11 @@ static float intensity = 0.5f, levelNow = 1.f, flashNow = 0.f;
 static uint32_t flashUs = 0;
 static bool flashing = false;
 static double stopUntil = -1;  // beat count where a stop's blackout ends (the next bar line)
+// Avg volume: the Volume over the last 5 seconds, 10 samples a second (volumeAverage)
+static uint8_t volRing[50];
+static uint16_t volSum = 0;
+static uint8_t volAt = 0;
+static float volDue = 0;
 static const char* lastHit = "";
 static uint8_t character = 0;
 
@@ -70,6 +75,8 @@ void musicLoad(const char* nvsNamespace) {
     if (!(s.accents >= 0 && s.accents <= 1)) s.accents = 0.4f;
     s.hits = s.hits ? 1 : 0;
     s.ignoreRoles = s.ignoreRoles ? 1 : 0;
+    if (len < sizeof(musicSettings) || !(s.level.source == SM_OFF || s.level.source == SM_AUTO || s.level.source < MUSIC_SOURCES))
+        s.level = SliderMap{SM_OFF, 0, 0, 255, 0, 0};
 }
 
 void musicSave() {
@@ -362,7 +369,8 @@ const char* musicRoleName(uint8_t role) {
 }
 
 float musicSource(int src, double beat) {
-    if (src == 28) return musicSettings.enabled && !(musicFresh() && (block[9] & CLOCK_VALID)) ? 1.f : 0.f;  // silence
+    if (src == 28) return musicFresh() && (block[9] & CLOCK_VALID) ? 1.f : 0.f;  // playing
+    if (src == 29) return volSum / (50 * 255.f);  // avg volume
     if (src >= 2 && src <= 4) return musicDrum(src - 2);
     switch (src) {
         case 0: return musicIntensity();
@@ -468,7 +476,20 @@ static void hitsOff() {
     flashNow = 0.f;
 }
 
+// Avg volume: the Volume over the last 5 seconds, 10 samples a second (no music: 0)
+static void volumeAverage(float dt) {
+    for (volDue += dt; volDue >= 0.1f; volDue -= 0.1f) {
+        const uint8_t v = musicFresh() ? block[17] : 0;
+        volSum += v - volRing[volAt];
+        volRing[volAt] = v;
+        volAt = (volAt + 1) % 50;
+    }
+    if (volDue > 1) volDue = 0;
+}
+bool musicSourceWithoutMusic(int src) { return src == 28 || src == 29; }
+
 void musicUpdate(float dt) {
+    volumeAverage(dt);
     const bool analysed = musicAnalysed();
     // Intensity: the bar's target, followed over about half a second (it steps on bar lines)
     const float want = analysed ? block[11] / 255.f : 0.5f;

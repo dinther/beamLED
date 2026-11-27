@@ -5,7 +5,7 @@
 
 #include "music_block.h"
 
-static constexpr uint8_t SRC_INTENSITY = 0, SRC_SECTION = 7, SRC_EVENT = 8, SRC_SILENCE = 28;
+static constexpr uint8_t SRC_INTENSITY = 0, SRC_SECTION = 7, SRC_EVENT = 8, SRC_PLAYING = 28;  // (Playing and Avg volume: see musicSourceWithoutMusic)
 
 SliderMap sliderMapDefault() { return SliderMap{SM_AUTO, 0, 0, 255, 0, 0}; }
 
@@ -51,6 +51,7 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
         case SM_ROLE_COLOUR: from = v - 0.2f * span; to = v + 0.2f * span; break;
         case SM_ROLE_DIRECTION: from = mn; to = mx; break;
         case SM_ROLE_POSITION: from = mn + 0.2f * span; to = mn + 0.8f * span; break;
+        case SM_ROLE_LEVEL: from = mn; to = v; break;  // dark up to the set brightness (Playing: dark without music)
         default: from = to = v; break;
     }
     if (role != SM_ROLE_SPEED && role != SM_ROLE_PERIOD) {
@@ -62,7 +63,7 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
 bool sliderMapApply(const SliderMap& m, uint8_t role, float v, float mn, float mx, bool integer, float follow,
                     double beat, float& out, float& signal) {
     const uint8_t src = sliderMapSource(m, role);
-    if (src == SM_OFF || (!musicFresh() && src != SRC_SILENCE)) return false;  // Silence: most of all without music
+    if (src == SM_OFF || (!musicFresh() && !(musicSourceWithoutMusic(src) && musicSettings.enabled))) return false;  // they say there is none
     const float raw = musicSource(src, beat);
     signal = raw;
     const float lo = m.lo / 255.f, hi = m.hi / 255.f;

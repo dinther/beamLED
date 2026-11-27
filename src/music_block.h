@@ -18,6 +18,7 @@
 // while the clock is valid) and musicUpdate (intensity, accents, hits, the look), then reads
 // what it needs.
 #pragma once
+#include "slider_map.h"
 #include <Arduino.h>
 
 // 25 channels: the 17 below plus 18-21 volume, low, mid, high (rekordbox's waveform, every frame)
@@ -35,6 +36,7 @@ struct MusicSettings {
     uint8_t hits = 1;         // drop: a flash on the downbeat; one-bar stop: that bar blacked out
     uint8_t ignoreRoles = 0;  // 1: the director's roles are ignored, the box always plays as lead (to try
                               // a preset); 0 in older saves (the byte was padding), so roles are followed
+    SliderMap level{SM_OFF, 0, 0, 255, 0, 0};  // what the music does to the box's brightness (off in older saves)
 };
 extern MusicSettings musicSettings;
 
@@ -104,9 +106,11 @@ const char* musicRoleName(uint8_t role);
 //  13 Vocals (on or off)  14 Energy and 15 Next energy (rekordbox, per phrase)  16 Role (this box's: off 0
 //  .. lead 1)  17 Vibe (the position on the mood ring)  18 Tempo (60 .. 180 BPM)  19 Stop (1 for the
 //  stopped bar)  20 Volume  21 Low  22 Mid  23 High  24 Drums  25 Bass  26 Other  27 Vocal level
-//  28 Silence (1 while Music in is on and no music plays: the director paused, between tracks, or not
-//  sending at all for a second; 0 while it plays)
-constexpr int MUSIC_SOURCES = 29;
+//  28 Playing (1 while the director plays a track; 0 when paused, between tracks or not sending for a
+//  second)  29 Avg volume (Volume over the last 5 seconds; no music counts as 0, so it fades out)
+//  Playing and Avg volume count without music too (they say there is none)
+constexpr int MUSIC_SOURCES = 30;
+bool musicSourceWithoutMusic(int src);  // Playing, Avg volume: valid while no music comes in
 void musicSetGroup(uint8_t group);  // this box's group (MUSIC_GROUP_*), for the Role source
 float musicSource(int src, double beat);  // beat: the box's beat count (Beat, Bar)
 

@@ -1,3 +1,5 @@
+#include "slider_map_json.h"
+#include "signal_map.h"
 #include "web.h"
 
 #include <ArduinoJson.h>
@@ -319,6 +321,11 @@ static void statusJson(JsonObject o) {
     m["depth"] = musicSettings.depth;
     m["pick"] = musicSettings.pick != 0;
     m["keepOn"] = musicSettings.ignoreRoles != 0;
+    {   // the brightness's map, and its last second for the page
+        sliderMapJson(m["levelMap"].to<JsonObject>(), musicSettings.level, SM_ROLE_LEVEL, settings.brightness, 0, 255);
+        uint8_t raw[SignalTrace::MAX], out[SignalTrace::MAX];
+        sliderTraceJson(m, "levelTrace", raw, out, musicLevelTrace(raw, out));
+    }
     m["accents"] = musicSettings.accents;
     m["hits"] = musicSettings.hits != 0;
     m["picking"] = musicPicking();
@@ -867,6 +874,7 @@ static void handleMusic() {
     if (d["keepOn"].is<bool>()) musicSettings.ignoreRoles = d["keepOn"].as<bool>() ? 1 : 0;
     if (d["accents"].is<float>()) musicSettings.accents = constrain(d["accents"].as<float>(), 0.f, 1.f);
     if (d["hits"].is<bool>()) musicSettings.hits = d["hits"].as<bool>() ? 1 : 0;
+    if (d["levelMap"].is<JsonObject>()) sliderMapEdit(musicSettings.level, d["levelMap"]);  // the brightness's map
     if (d["limit"].is<JsonObject>()) {  // a Music limit: {effect, param, lo, hi}, null = none
         JsonObject l = d["limit"];
         const float lo = l["lo"].is<float>() ? l["lo"].as<float>() : NAN;
@@ -984,6 +992,7 @@ static void handleBackup() {
     mu["keepOn"] = musicSettings.ignoreRoles != 0;
     mu["accents"] = musicSettings.accents;
     mu["hits"] = musicSettings.hits != 0;
+    sliderMapJson(mu["levelMap"].to<JsonObject>(), musicSettings.level, SM_ROLE_LEVEL, settings.brightness, 0, 255);
     JsonObject a = d["auto"].to<JsonObject>();
     a["enabled"] = autoSettings.enabled != 0;
     a["inBars"] = autoSettings.inBars != 0;
@@ -1167,6 +1176,7 @@ static void settingsApply(JsonDocument& d) {
         musicSettings.ignoreRoles = (mu["keepOn"] | false) ? 1 : 0;
         musicSettings.accents = constrain(mu["accents"] | 0.4f, 0.f, 1.f);
         musicSettings.hits = (mu["hits"] | true) ? 1 : 0;
+        sliderMapRestore(musicSettings.level, mu["levelMap"], SliderMap{SM_OFF, 0, 0, 255, 0, 0});
         musicSave();
     }
     JsonObject a = d["auto"];

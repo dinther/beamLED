@@ -544,17 +544,32 @@ const charChips = [];  // the preset's character buttons and their bits (lit whi
 function musicMarks(row, p, j, d) {
   const mp = (p.maps || [])[j];
   if (!mp) return;
+  mapMarks(row, mp, d, j, o => { markChanged(S.current); post('/api/preset', Object.assign({index: S.current, map: j}, o))
+    .then(np => { if (np && np.maps) { p.maps = np.maps; S.presets[S.current] = Object.assign(S.presets[S.current], {maps: np.maps}); draw(); } }); });
+}
+// The box's brightness: Music in's map on it (a slider row; key: where its dot lives)
+function levelMarks(row, d) {
+  const mp = (S.music || {}).levelMap;
+  if (!row || !mp) return;
+  row.querySelectorAll('select.mus').forEach(e => e.remove());  // drawn again (a fixed row on some boxes)
+  const old = row.querySelector('.lim');
+  if (old) old.replaceWith(old.querySelector('input[type=range]'));
+  mapMarks(row, mp, d, 'level', o => post('/api/music', {levelMap: o}).then(r => {
+    const m = r && (r.music || r);
+    if (m && m.levelMap) { S.music.levelMap = m.levelMap; levelMarks(row, d); }
+  }), H.levelSource);
+}
+// One slider's map controls (see above); key: its place in mapDots/mapClick; send: posts a change
+function mapMarks(row, mp, d, j, send, help) {
   const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
   if (!label || !r) return;
-  const send = o => { markChanged(S.current); post('/api/preset', Object.assign({index: S.current, map: j}, o))
-    .then(np => { if (np && np.maps) { p.maps = np.maps; S.presets[S.current] = Object.assign(S.presets[S.current], {maps: np.maps}); draw(); } }); };
   const src = h('select', {className: 'mus'});
   const opts = [[255, 'Off'], [254, 'Auto: ' + (mp.auto == 255 ? 'none' : MUSIC_SOURCES[mp.auto].replace(/ \(.*/, ''))]]
     .concat(MUSIC_ORDER.map(i => [i, MUSIC_SOURCES[i]]));
   opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u2002\u266a ' + t + '\u2002'})));  // room in the open list (Chrome ignores option padding)
   src.value = mp.source;
   src.onchange = () => send({source: +src.value});
-  tip(src, H.mapSource);
+  tip(src, help || H.mapSource);
   label.append(src);
   const eff = mp.source == 254 ? mp.auto : mp.source;
   if (eff == 8) {  // Event: how it jumps
@@ -626,12 +641,12 @@ function musicMarks(row, p, j, d) {
 }
 
 // The music sources in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
-const MUSIC_ORDER = [28, 20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
+const MUSIC_ORDER = [28, 29, 20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
   'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)',
   'Countdown (8 bars to the next event)', 'Fill-in (a change is coming)', 'Vocals (on / off)', 'Energy (rekordbox)', 'Next energy (rekordbox)',
   'Role (this box: off … lead)', 'Vibe (mood ring)', 'Tempo (60 … 180 BPM)', 'Stop (the stopped bar)',
-  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)', 'Silence (no music playing)'];
+  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)', 'Playing (1 while a track plays)', 'Avg volume (over 5 s)'];
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});
@@ -729,14 +744,21 @@ function animateMotions() {
   // The sliders the maps move: played back from the box's recording, a second behind (20 a second);
   // once the music lets go they go back to the preset's own value
   const animated = new Set(p.motions.filter(mo => mo.target && mo.target <= ef.params.length).map(mo => mo.target - 1));
+  const lv = BOX.levelSlider && sliders[BOX.levelSlider.key];
+  if (lv) playMap(lv, BOX.levelSlider, mapDots.level, mapClock.lv, () => BOX.levelSlider.value());
   ef.params.forEach((d, j) => {
-    const s = sliders['p' + j], dot = mapDots[j];
+    const s = sliders['p' + j];
     if (!s || animated.has(j)) return;
-    const rec = mapClock.tr[j];
+    playMap(s, d, mapDots[j], mapClock.tr[j], () => p.params[j]);
+  });
+}
+// A slider moved by its map: the recording played back a second behind; base(): its own value
+function playMap(s, d, dot, rec, base) {
+  {
     if (!rec || !rec[0].length) {
       if (dot && dot.isConnected) dot.style.display = 'none';
       if (s.driven && performance.now() - mapClock.t > 1500) {
-        s.driven = false; s.r.value = s.pos(p.params[j] * s.k); s.o.textContent = s.fmt(p.params[j] * s.k);
+        s.driven = false; s.r.value = s.pos(base() * s.k); s.o.textContent = s.fmt(base() * s.k);
       }
       return;
     }
@@ -747,9 +769,9 @@ function animateMotions() {
     if (d.step >= 1) v = Math.round(v);
     s.r.value = s.pos(v * s.k); s.driven = true;
     s.o.textContent = s.fmt(v * s.k) + ' \u266a';
-  });
+  }
 }
-let mapClock = {t: 0, dt: 1000, tr: []};  // the maps' recordings (status) and when they came
+let mapClock = {t: 0, dt: 1000, tr: [], lv: null};  // the maps' recordings (status) and when they came
 requestAnimationFrame(animateMotions);
 
 // Where each colour sits, 0..1: the palette's own, or evenly spaced
@@ -1210,9 +1232,13 @@ function live(take = false) {
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
       S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
-      { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || []}; }
+      { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || [], lv: (st.music || {}).levelTrace}; }
       Object.assign(S, st);
       if (changed) redraw(); else showStatus();
+      {  // the brightness's map: drawn once the status brings it
+        const lr = BOX.levelSlider && BOX.levelSlider.row();
+        if (lr && lr.isConnected && !lr.querySelector('select.mus')) levelMarks(lr, BOX.levelSlider);
+      }
     } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
       reload();
     }

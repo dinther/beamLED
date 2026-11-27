@@ -21,7 +21,9 @@ struct EffectDef;
 void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked, double beat);
 uint8_t musicSliderRole(int e, int j);  // the slider's role as the maps know it (SM_ROLE_*)
 uint32_t musicDrivenSignals(float* out);
-int musicMapTrace(int j, uint8_t* raw, uint8_t* out);  // slider j's map, since last asked (SignalTrace)  // each moved slider's signal now (MAXP values), for the page
+int musicMapTrace(int j, uint8_t* raw, uint8_t* out);
+float musicBrightness(float v, double beat);  // the brightness (0..255) under Music in's map
+int musicLevelTrace(uint8_t* raw, uint8_t* out);  // its recording, since last asked  // slider j's map, since last asked (SignalTrace)  // each moved slider's signal now (MAXP values), for the page
 // Music limits: per effect and slider, the range the music may move it in (NAN = no limit).
 // Saved under NVS key "mlim".
 void musicLimitsLoad();

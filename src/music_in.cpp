@@ -108,6 +108,16 @@ static SignalTrace mapTrace[MAXP];  // 20 a second, for the page
 
 int musicMapTrace(int j, uint8_t* raw, uint8_t* out) { return j >= 0 && j < MAXP ? mapTrace[j].take(raw, out) : 0; }
 
+// The brightness under Music in's map (0..255), recorded for the page
+static SignalTrace levelTrace;
+float musicBrightness(float v, double beat) {
+    float out, sig;
+    if (!sliderMapApply(musicSettings.level, SM_ROLE_LEVEL, v, 0, 255, false, 1, beat, out, sig)) return v;
+    levelTrace.add(sig, out / 255.f, millis());
+    return out;
+}
+int musicLevelTrace(uint8_t* raw, uint8_t* out) { return levelTrace.take(raw, out); }
+
 static uint8_t smRole(ParamRole r) {
     switch (r) {
         case ROLE_SPEED: return SM_ROLE_SPEED;

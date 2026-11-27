@@ -4,6 +4,8 @@ let N;
 // What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
 const BOX = {
   name: 'beamLED',
+  // the brightness slider, for Music in's map on it
+  levelSlider: {key: 'brightness', min: 0, max: 255, step: 1, value: () => S.brightness, row: () => document.getElementById('brightnessRow')},
   keepOn: 'Keep LEDs on',  // the Music in switch that ignores the director's roles
   factoryPalettes: ['Evening', 'Sunset', 'Forest', 'Fire', 'Warm white', 'Red', 'Rainbow', 'Aurora', 'Deep Sea', 'Embers', 'Dusk', 'Candle', 'Beacon', 'Cloud', 'Black', 'sparkle pop', 'Rocket', 'Pogo', 'Electric', 'Neon', 'Acid', 'Strobe red', 'Gold rush', 'Laser show'],  // src/factory_settings.h's and the club colours
   // The settings file: everything on the board, network included (so the hotspot password too)
@@ -193,6 +195,7 @@ const H = {
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
   musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  levelSource: 'What the music does to the brightness (for the whole box, not per preset). Playing: dark while no track plays, the set brightness while one does. Avg volume: fades with the last 5 seconds of sound, out when the music stops. Or any music source: Volume, Kick … The ▲ marks set where it goes (from dark up to the set brightness unless you drag them), the thin line above how much of the signal counts. Saved with Music in.',
   mapSource: 'What the music does to this slider. Auto: its rule (speed with the intensity, size with the section, direction and position on each event). Off: the music leaves it. Or pick any music source: Volume, Low, Kick, Section, Event \u2026 The \u25b2 marks set where it goes, the thin line above how much of the signal counts (the dot: the signal now). Drag either pair past each other to turn it round. Saved with the preset.',
   mapSteps: 'Event: how the slider jumps on each event. Any value, or that many places across the \u25b2 range, at random or one by one in turn.',
   character: 'What the music may play this preset for, with Pick looks: Calm (breakdowns, vocals without kick), Flowing (bass breaks, grooves with vocals), Beat (grooves, full sections), Build (into a drop), Hit (drops, stops). Dimmed: as its effect; click to set its own (an edit, kept with Save).',
@@ -311,8 +314,8 @@ function draw() {
     h('div', {className: 'pv-bar'}, look, pin)));
 
   app.append(h('div', {className: 'card'},
-    slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
-      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'),
+    Object.assign(slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
+      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'), {id: 'brightnessRow'}),
     slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
       v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
     lockRow(), ...sparkleRows(p, ef)));

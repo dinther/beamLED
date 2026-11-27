@@ -16,7 +16,8 @@
 // The roles a box gives its sliders (each box maps its own role letters onto these)
 enum : uint8_t { SM_ROLE_NONE, SM_ROLE_SPEED, SM_ROLE_CONTRAST, SM_ROLE_SOFTNESS, SM_ROLE_BACKGROUND, SM_ROLE_SIZE,
                  SM_ROLE_COUNT, SM_ROLE_COLOUR, SM_ROLE_DIRECTION, SM_ROLE_POSITION,
-                 SM_ROLE_PERIOD };  // a period (beats or seconds per cycle): faster is smaller, as speed the other way
+                 SM_ROLE_PERIOD,   // a period (beats or seconds per cycle): faster is smaller, as speed the other way
+                 SM_ROLE_LEVEL };  // the box's brightness (Music in's map): dark up to the set value
 
 constexpr uint8_t SM_OFF = 0xFF, SM_AUTO = 0xFE;  // source: none, or the role's own; else a music source
 constexpr uint8_t SM_IN_TURN = 0x80, SM_RANGE_SET = 0x40, SM_STEPS = 0x3F;  // in `steps`

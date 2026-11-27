@@ -680,17 +680,32 @@ const charChips = [];  // the preset's character buttons and their bits (lit whi
 function musicMarks(row, p, j, d) {
   const mp = (p.maps || [])[j];
   if (!mp) return;
+  mapMarks(row, mp, d, j, o => { markChanged(S.current); post('/api/preset', Object.assign({index: S.current, map: j}, o))
+    .then(np => { if (np && np.maps) { p.maps = np.maps; S.presets[S.current] = Object.assign(S.presets[S.current], {maps: np.maps}); draw(); } }); });
+}
+// The box's brightness: Music in's map on it (a slider row; key: where its dot lives)
+function levelMarks(row, d) {
+  const mp = (S.music || {}).levelMap;
+  if (!row || !mp) return;
+  row.querySelectorAll('select.mus').forEach(e => e.remove());  // drawn again (a fixed row on some boxes)
+  const old = row.querySelector('.lim');
+  if (old) old.replaceWith(old.querySelector('input[type=range]'));
+  mapMarks(row, mp, d, 'level', o => post('/api/music', {levelMap: o}).then(r => {
+    const m = r && (r.music || r);
+    if (m && m.levelMap) { S.music.levelMap = m.levelMap; levelMarks(row, d); }
+  }), H.levelSource);
+}
+// One slider's map controls (see above); key: its place in mapDots/mapClick; send: posts a change
+function mapMarks(row, mp, d, j, send, help) {
   const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
   if (!label || !r) return;
-  const send = o => { markChanged(S.current); post('/api/preset', Object.assign({index: S.current, map: j}, o))
-    .then(np => { if (np && np.maps) { p.maps = np.maps; S.presets[S.current] = Object.assign(S.presets[S.current], {maps: np.maps}); draw(); } }); };
   const src = h('select', {className: 'mus'});
   const opts = [[255, 'Off'], [254, 'Auto: ' + (mp.auto == 255 ? 'none' : MUSIC_SOURCES[mp.auto].replace(/ \(.*/, ''))]]
     .concat(MUSIC_ORDER.map(i => [i, MUSIC_SOURCES[i]]));
   opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u2002\u266a ' + t + '\u2002'})));  // room in the open list (Chrome ignores option padding)
   src.value = mp.source;
   src.onchange = () => send({source: +src.value});
-  tip(src, H.mapSource);
+  tip(src, help || H.mapSource);
   label.append(src);
   const eff = mp.source == 254 ? mp.auto : mp.source;
   if (eff == 8) {  // Event: how it jumps
@@ -762,12 +777,12 @@ function musicMarks(row, p, j, d) {
 }
 
 // The music sources in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
-const MUSIC_ORDER = [28, 20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
+const MUSIC_ORDER = [28, 29, 20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
   'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)',
   'Countdown (8 bars to the next event)', 'Fill-in (a change is coming)', 'Vocals (on / off)', 'Energy (rekordbox)', 'Next energy (rekordbox)',
   'Role (this box: off … lead)', 'Vibe (mood ring)', 'Tempo (60 … 180 BPM)', 'Stop (the stopped bar)',
-  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)', 'Silence (no music playing)'];
+  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)', 'Playing (1 while a track plays)', 'Avg volume (over 5 s)'];
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});
@@ -865,14 +880,21 @@ function animateMotions() {
   // The sliders the maps move: played back from the box's recording, a second behind (20 a second);
   // once the music lets go they go back to the preset's own value
   const animated = new Set(p.motions.filter(mo => mo.target && mo.target <= ef.params.length).map(mo => mo.target - 1));
+  const lv = BOX.levelSlider && sliders[BOX.levelSlider.key];
+  if (lv) playMap(lv, BOX.levelSlider, mapDots.level, mapClock.lv, () => BOX.levelSlider.value());
   ef.params.forEach((d, j) => {
-    const s = sliders['p' + j], dot = mapDots[j];
+    const s = sliders['p' + j];
     if (!s || animated.has(j)) return;
-    const rec = mapClock.tr[j];
+    playMap(s, d, mapDots[j], mapClock.tr[j], () => p.params[j]);
+  });
+}
+// A slider moved by its map: the recording played back a second behind; base(): its own value
+function playMap(s, d, dot, rec, base) {
+  {
     if (!rec || !rec[0].length) {
       if (dot && dot.isConnected) dot.style.display = 'none';
       if (s.driven && performance.now() - mapClock.t > 1500) {
-        s.driven = false; s.r.value = s.pos(p.params[j] * s.k); s.o.textContent = s.fmt(p.params[j] * s.k);
+        s.driven = false; s.r.value = s.pos(base() * s.k); s.o.textContent = s.fmt(base() * s.k);
       }
       return;
     }
@@ -883,9 +905,9 @@ function animateMotions() {
     if (d.step >= 1) v = Math.round(v);
     s.r.value = s.pos(v * s.k); s.driven = true;
     s.o.textContent = s.fmt(v * s.k) + ' \u266a';
-  });
+  }
 }
-let mapClock = {t: 0, dt: 1000, tr: []};  // the maps' recordings (status) and when they came
+let mapClock = {t: 0, dt: 1000, tr: [], lv: null};  // the maps' recordings (status) and when they came
 requestAnimationFrame(animateMotions);
 
 // Where each colour sits, 0..1: the palette's own, or evenly spaced
@@ -1346,9 +1368,13 @@ function live(take = false) {
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
       S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
-      { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || []}; }
+      { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || [], lv: (st.music || {}).levelTrace}; }
       Object.assign(S, st);
       if (changed) redraw(); else showStatus();
+      {  // the brightness's map: drawn once the status brings it
+        const lr = BOX.levelSlider && BOX.levelSlider.row();
+        if (lr && lr.isConnected && !lr.querySelector('select.mus')) levelMarks(lr, BOX.levelSlider);
+      }
     } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
       reload();
     }
@@ -1450,6 +1476,8 @@ let N;
 // What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
 const BOX = {
   name: 'beamLED',
+  // the brightness slider, for Music in's map on it
+  levelSlider: {key: 'brightness', min: 0, max: 255, step: 1, value: () => S.brightness, row: () => document.getElementById('brightnessRow')},
   keepOn: 'Keep LEDs on',  // the Music in switch that ignores the director's roles
   factoryPalettes: ['Evening', 'Sunset', 'Forest', 'Fire', 'Warm white', 'Red', 'Rainbow', 'Aurora', 'Deep Sea', 'Embers', 'Dusk', 'Candle', 'Beacon', 'Cloud', 'Black', 'sparkle pop', 'Rocket', 'Pogo', 'Electric', 'Neon', 'Acid', 'Strobe red', 'Gold rush', 'Laser show'],  // src/factory_settings.h's and the club colours
   // The settings file: everything on the board, network included (so the hotspot password too)
@@ -1639,6 +1667,7 @@ const H = {
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
   musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  levelSource: 'What the music does to the brightness (for the whole box, not per preset). Playing: dark while no track plays, the set brightness while one does. Avg volume: fades with the last 5 seconds of sound, out when the music stops. Or any music source: Volume, Kick … The ▲ marks set where it goes (from dark up to the set brightness unless you drag them), the thin line above how much of the signal counts. Saved with Music in.',
   mapSource: 'What the music does to this slider. Auto: its rule (speed with the intensity, size with the section, direction and position on each event). Off: the music leaves it. Or pick any music source: Volume, Low, Kick, Section, Event \u2026 The \u25b2 marks set where it goes, the thin line above how much of the signal counts (the dot: the signal now). Drag either pair past each other to turn it round. Saved with the preset.',
   mapSteps: 'Event: how the slider jumps on each event. Any value, or that many places across the \u25b2 range, at random or one by one in turn.',
   character: 'What the music may play this preset for, with Pick looks: Calm (breakdowns, vocals without kick), Flowing (bass breaks, grooves with vocals), Beat (grooves, full sections), Build (into a drop), Hit (drops, stops). Dimmed: as its effect; click to set its own (an edit, kept with Save).',
@@ -1757,8 +1786,8 @@ function draw() {
     h('div', {className: 'pv-bar'}, look, pin)));
 
   app.append(h('div', {className: 'card'},
-    slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
-      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'),
+    Object.assign(slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
+      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'), {id: 'brightnessRow'}),
     slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
       v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
     lockRow(), ...sparkleRows(p, ef)));
