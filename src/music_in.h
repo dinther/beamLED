@@ -18,7 +18,7 @@ constexpr int MUSIC_CHANNELS = 17;
 
 struct MusicSettings {
     uint8_t enabled = 0;
-    uint16_t universe = 1;  // sACN numbering, 1..63999
+    uint16_t universe = 100;  // sACN numbering, 1..63999 (100: clear of the LED rows on 0-29)
     uint16_t address = 1;   // the block's start address, 1..512 - 16
 };
 extern MusicSettings musicSettings;

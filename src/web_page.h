@@ -1192,7 +1192,7 @@ function linkCard() {
 
 // Music in: the director's block over sACN
 function musicCard() {
-  const M = S.music || {enabled: false, universe: 1, address: 1};
+  const M = S.music || {enabled: false, universe: 100, address: 1};
   const btn = button(M.enabled ? 'Enabled' : 'Disabled', H.music, {className: M.enabled ? 'on' : ''});
   btn.onclick = () => { M.enabled = !M.enabled; post('/api/music', {enabled: M.enabled}).then(st => { Object.assign(S, st); draw(); }); };
   const uni = h('input', {type: 'number', min: 1, max: 63999, step: 1, value: M.universe});

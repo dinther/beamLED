@@ -950,7 +950,7 @@ static void settingsApply(JsonDocument& d) {
     JsonObject mu = d["music"];  // missing in files from before Music in
     if (!mu.isNull()) {
         musicSettings.enabled = (mu["enabled"] | false) ? 1 : 0;
-        musicSettings.universe = constrain(mu["universe"] | 1, 1, 63999);
+        musicSettings.universe = constrain(mu["universe"] | 100, 1, 63999);
         musicSettings.address = constrain(mu["address"] | 1, 1, 512 - MUSIC_CHANNELS + 1);
         musicSave();
     }
