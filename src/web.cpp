@@ -230,6 +230,7 @@ static void statusJson(JsonObject o) {
     for (int i = 0; i < presetCount; i++)
         if (presetChanged(i)) changed |= 1u << i;
     o["changed"] = changed;
+    o["button"] = digitalRead(cfg::BUTTON_PIN) == LOW;  // held down now (to check the wiring)
     // The playing preset's motions: phase now and cycles per second, so the page can animate them
     JsonArray mo = o["motion"].to<JsonArray>();
     for (int m = 0; m < MOTIONS; m++) {
