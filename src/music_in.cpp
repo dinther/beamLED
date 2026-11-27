@@ -128,7 +128,7 @@ static void structure(int e, const EffectDef& def, float* pp, uint32_t animated,
     const int s = sec <= 4 ? sec : 0;
     static const float TURNS[6] = {45, 90, 180, -45, -90, -135};
     for (int j = 0; j < def.n; j++) {
-        if (linked >> j & 1) continue;
+        if ((linked | animated) >> j & 1) continue;  // an animated slider is yours: the director leaves it alone
         const ParamDef& d = def.params[j];
         const float span = d.max - d.min;
         float v = pp[j];
@@ -178,7 +178,7 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32
     for (int j = 0; j < def.n; j++) {
         const ParamDef& d = def.params[j];
         const float span = d.max - d.min;
-        if (linked >> j & 1) continue;
+        if ((linked | animated) >> j & 1) continue;  // an animated slider is yours
         const ParamRole role = effectsParamRole(e, j);
         float v = pp[j];
         switch (role) {
