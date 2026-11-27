@@ -1,6 +1,9 @@
 // SHARED: the same, byte for byte, in every box's firmware. See music_block.h.
 #include "music_block.h"
 
+#include <ctype.h>
+#include <string.h>
+
 #include <IPAddress.h>
 #include <Preferences.h>
 #include <fcntl.h>
@@ -220,20 +223,119 @@ bool musicClock(double& beat, double& bpm, float dt, float aheadMs) {
 
 // ---------------------------------------------------------------- this frame
 
-uint8_t musicScheme() {
-    if (!musicFresh() || block[8] >= MUSIC_SCHEMES) return 0;
-    return block[8];
+int musicVibe() {
+    if (!musicFresh() || block[8] == 0) return -1;
+    return block[8] - 1;
 }
 
-const char* musicSchemeName(uint8_t s) {
-    static const char* const NAMES[MUSIC_SCHEMES] = {"none", "Warm", "Fire", "Dusk", "Cool", "Ice", "Nature", "White", "Party"};
-    return s < MUSIC_SCHEMES ? NAMES[s] : "?";
+static const struct {
+    const char* name;
+    uint8_t pos;
+} VIBES[] = {{"Calm", 0},      {"Fresh", 16},  {"Warm", 32},  {"Euphoric", 64}, {"Energetic", 96},
+             {"Intense", 128}, {"Moody", 160}, {"Dark", 192}, {"Dreamy", 224}};
+static int ringDistance(int a, int b) {
+    const int d = (a - b) & 255;
+    return d > 128 ? 256 - d : d;
 }
 
-int musicChooseScheme(int n) {
+const char* musicVibeName(int pos) {
+    if (pos < 0) return "none";
+    int best = 0;
+    for (int k = 1; k < (int)(sizeof(VIBES) / sizeof(VIBES[0])); k++)
+        if (ringDistance(pos, VIBES[k].pos) < ringDistance(pos, VIBES[best].pos)) best = k;
+    return VIBES[best].name;
+}
+
+int musicChooseVibe(int n) {
     if (n <= 0) return 0;
     const uint32_t h = (uint32_t)block[5] * 2246822519u ^ (uint32_t)block[8] * 3266489917u;
     return (int)((h >> 7) % (uint32_t)n);
+}
+
+bool musicVibeCovers(uint16_t s, int pos) {
+    const int from = s & 255, to = s >> 8;
+    return ((pos - from) & 255) <= ((to - from) & 255);
+}
+
+int musicVibeGap(uint16_t s, int pos) {
+    if (musicVibeCovers(s, pos)) return 0;
+    const int a = ringDistance(pos, s & 255), b = ringDistance(pos, s >> 8);
+    return a < b ? a : b;
+}
+
+int musicVibePalette(int own, const uint16_t* st, int n) {
+    const int v = musicVibe();
+    if (v < 0 || !st || n <= 0) return own;
+    if (own >= 0 && own < n && musicVibeCovers(st[own], v)) return own;
+    int best = 256;
+    for (int k = 0; k < n; k++) {
+        const int g = musicVibeGap(st[k], v);
+        if (g < best) best = g;
+    }
+    int cand[64], nc = 0;
+    for (int k = 0; k < n && nc < 64; k++)
+        if (musicVibeGap(st[k], v) == best) cand[nc++] = k;
+    return nc ? cand[musicChooseVibe(nc)] : own;
+}
+
+// The smallest stretch covering the marked positions: all but the longest unmarked run
+static uint16_t covering(const bool* cov) {
+    int bestLen = 0, bestStart = -1;
+    for (int i = 0; i < 256; i++) {
+        if (cov[i] || !cov[(i + 255) & 255]) continue;  // the start of an unmarked run
+        int len = 0;
+        while (len < 256 && !cov[(i + len) & 255]) len++;
+        if (len > bestLen) bestLen = len, bestStart = i;
+    }
+    if (bestStart < 0) return MUSIC_VIBE_ALL;
+    const int from = (bestStart + bestLen) & 255, to = (bestStart + 255) & 255;
+    return (uint16_t)(from | to << 8);
+}
+
+static void markArc(bool* cov, int from, int to) {
+    for (int p = from;; p = (p + 1) & 255) {
+        cov[p] = true;
+        if (p == to) break;
+    }
+}
+
+uint16_t musicVibeFromOld(uint16_t schemes, uint8_t tags) {
+    // Scheme s and tag bit: the stretch it meant on the ring
+    static const uint8_t SCHEME[9][2] = {{0, 0},    {32, 32},  {96, 128}, {160, 160}, {16, 96},
+                                         {224, 0},  {0, 16},   {0, 0},    {64, 96}};
+    static const struct {
+        uint8_t bit, from, to;
+    } TAG[] = {{1, 0, 0}, {2, 224, 16}, {4, 96, 96}, {8, 128, 128}, {128, 224, 0}};
+    bool cov[256] = {};
+    bool any = false;
+    for (int s = 1; s <= 8; s++)
+        if (schemes >> s & 1) markArc(cov, SCHEME[s][0], SCHEME[s][1]), any = true;
+    for (const auto& t : TAG)
+        if (tags & t.bit) markArc(cov, t.from, t.to), any = true;
+    return any ? covering(cov) : MUSIC_VIBE_ALL;
+}
+
+uint16_t musicVibeByName(const char* name) {
+    char n[24];
+    int i = 0;
+    for (; name && name[i] && i < (int)sizeof(n) - 1; i++) n[i] = (char)tolower((unsigned char)name[i]);
+    n[i] = 0;
+    static const struct {
+        const char* word;
+        uint8_t from, to;
+    } RULES[] = {
+        {"warm white", 0, 32}, {"strobe red", 128, 128}, {"gold rush", 32, 64}, {"laser show", 64, 96},
+        {"electric", 16, 96},  {"neon", 64, 96},          {"acid", 96, 128},    {"sunset", 32, 64},
+        {"forest", 0, 16},     {"fire", 96, 128},         {"red", 128, 128},    {"rainbow", 64, 96},
+        {"aurora", 224, 16},   {"deep sea", 192, 224},    {"ocean", 224, 16},   {"embers", 128, 160},
+        {"dusk", 160, 192},    {"evening", 192, 224},     {"candle", 0, 32},    {"beacon", 16, 64},
+        {"ice", 224, 0},       {"sky", 16, 16},           {"cloud", 224, 0},    {"sparkle", 64, 96},
+        {"rocket", 64, 96},    {"pogo", 64, 96},          {"black", 192, 192},  {"warm", 32, 32},
+        {"cool", 16, 96},      {"white", 0, 0},
+    };
+    for (const auto& r : RULES)
+        if (strstr(n, r.word)) return (uint16_t)(r.from | r.to << 8);
+    return MUSIC_VIBE_ALL;
 }
 
 uint8_t musicRole(uint8_t group) {
@@ -385,6 +487,6 @@ String musicStatusText() {
     if (character) s += " · look: " + String(musicCharName(character));
     if (block[12] > 0) s += " · build " + String(block[12] * 100 / 255) + "%";
     if (*lastHit) s += " · last hit: " + String(lastHit);
-    if (musicScheme()) s += " · colours: " + String(musicSchemeName(musicScheme()));
+    if (musicVibe() >= 0) s += " · vibe: " + String(musicVibeName(musicVibe()));
     return s;
 }

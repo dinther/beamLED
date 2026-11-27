@@ -198,7 +198,9 @@ static void paletteJson(JsonObject o, const Palette& p) {
     for (int j = 0; j < p.n; j++) a.add(hexColour(p.c[j]));
     JsonArray s = o["stops"].to<JsonArray>();  // where each colour sits, 0..1
     for (int j = 0; j < p.n; j++) s.add(roundf(p.pos[j] * 1000) / 1000);
-    o["schemes"] = paletteSchemes[&p - palettes];  // the director's colour schemes it belongs to (bits)
+    JsonArray v = o["vibe"].to<JsonArray>();  // the stretch of the mood ring it fits: from, to (clockwise)
+    v.add(paletteVibes[&p - palettes] & 255);
+    v.add(paletteVibes[&p - palettes] >> 8);
     JsonArray m = o["mids"].to<JsonArray>();  // where each blend is half-way, 0..1 of its stretch
     for (int j = 0; j < p.n - 1; j++) m.add(roundf((p.mid[j] ? p.mid[j] : 128) / 256.f * 1000) / 1000);
 }
@@ -310,7 +312,8 @@ static void statusJson(JsonObject o) {
                 (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "") +
                 (musicFresh() ? " · LEDs: " + String(musicRoleName(musicRole(MUSIC_GROUP_LED))) : "");
     m["role"] = musicRoleName(musicRole(MUSIC_GROUP_LED));
-    m["scheme"] = musicSchemeName(musicScheme());
+    m["vibe"] = musicVibe();  // the mood ring's position (-1: none)
+    m["vibeName"] = musicVibeName(musicVibe());
     m["palette"] = musicPlayingPalette;
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
@@ -625,12 +628,15 @@ static void handlePresetList() {
 
 // The palette list: {"add": from} copies palette rom to the end, {"delete": k}. Answers with the
 // whole state.
+static int paletteAddFactory();  // below, with the factory settings
+
 static void handlePaletteList() {
     JsonDocument d;
     if (!readBody(d)) return;
     bool ok = false;
     if (d["add"].is<int>()) ok = paletteAdd(d["add"].as<int>()) >= 0;
     else if (d["delete"].is<int>()) ok = paletteDelete(d["delete"].as<int>());
+    else if (d["factory"].as<bool>()) ok = paletteAddFactory() > 0;  // the factory palettes the list lacks
     if (!ok) { reply(400, "text/plain", "not possible"); return; }
     webChanged();
     handleState();
@@ -646,8 +652,8 @@ static void handlePalette() {
         strlcpy(p.name, d["name"].as<const char*>(), sizeof(p.name));
         webChanged();
     }
-    if (d["schemes"].is<int>()) {  // the director's colour schemes it belongs to (bit s = scheme s)
-        paletteSchemes[i] = d["schemes"].as<int>() & ((1 << MUSIC_SCHEMES) - 2);
+    if (d["vibe"].is<JsonArray>() && d["vibe"].size() == 2) {  // its stretch of the mood ring: [from, to]
+        paletteVibes[i] = (uint16_t)((d["vibe"][0].as<int>() & 255) | (d["vibe"][1].as<int>() & 255) << 8);
         storeMarkDirty();
     }
     if (d["colors"].is<JsonArray>()) {
@@ -933,28 +939,35 @@ static String settingsCheck(JsonDocument& d) {
 
 // Replaces everything the file has and saves it all (no unsaved edits). Layout and network only
 // when the file has them.
+// A palette from a settings file (or the built-in lists) into slot k
+static void paletteFromJson(JsonObject q, int k) {
+    Palette& p = palettes[k];
+    strlcpy(p.name, q["name"] | "Palette", sizeof(p.name));
+    JsonArray cs = q["colors"].as<JsonArray>();
+    p.n = constrain((int)cs.size(), 2, PAL_MAX);
+    for (int j = 0; j < p.n; j++) p.c[j] = parseColour(j < (int)cs.size() ? cs[j].as<const char*>() : "#000000");
+    paletteEvenStops(p);
+    JsonArray st = q["stops"].as<JsonArray>();
+    if ((int)st.size() == p.n) {
+        for (int j = 0; j < p.n; j++) p.pos[j] = st[j].as<float>();
+        paletteSanitizeStops(p);
+    }
+    // Its stretch of the mood ring; older files: from their colour schemes, or the name
+    if (q["vibe"].is<JsonArray>() && q["vibe"].size() == 2)
+        paletteVibes[k] = (uint16_t)((q["vibe"][0].as<int>() & 255) | (q["vibe"][1].as<int>() & 255) << 8);
+    else if (q["schemes"] | 0)
+        paletteVibes[k] = musicVibeFromOld((uint16_t)(q["schemes"] | 0), 0);
+    else
+        paletteVibes[k] = musicVibeByName(p.name);
+    JsonArray mi = q["mids"].as<JsonArray>();  // missing in backups from before midpoints
+    for (int j = 0; j < PAL_MAX; j++) p.mid[j] = j < (int)mi.size() ? midFrom(mi[j].as<float>()) : 128;
+}
+
 static void settingsApply(JsonDocument& d) {
     JsonArray pr = d["presets"].as<JsonArray>(), pl = d["palettes"].as<JsonArray>();
     // Palettes
     paletteCount = pl.size();
-    for (int k = 0; k < paletteCount; k++) {
-        JsonObject q = pl[k];
-        Palette& p = palettes[k];
-        strlcpy(p.name, q["name"] | "Palette", sizeof(p.name));
-        JsonArray cs = q["colors"].as<JsonArray>();
-        p.n = constrain((int)cs.size(), 2, PAL_MAX);
-        for (int j = 0; j < p.n; j++) p.c[j] = parseColour(j < (int)cs.size() ? cs[j].as<const char*>() : "#000000");
-        paletteEvenStops(p);
-        JsonArray st = q["stops"].as<JsonArray>();
-        if ((int)st.size() == p.n) {
-            for (int j = 0; j < p.n; j++) p.pos[j] = st[j].as<float>();
-            paletteSanitizeStops(p);
-        }
-        paletteSchemes[k] = q["schemes"].is<int>() ? (uint16_t)(q["schemes"].as<int>() & 0x1FE)
-                                                     : paletteSchemesByName(p.name);  // missing in older files
-        JsonArray mi = q["mids"].as<JsonArray>();  // missing in backups from before midpoints
-        for (int j = 0; j < PAL_MAX; j++) p.mid[j] = j < (int)mi.size() ? midFrom(mi[j].as<float>()) : 128;
-    }
+    for (int k = 0; k < paletteCount; k++) paletteFromJson(pl[k], k);
     // Presets, then each one saved as it is
     presetCount = pr.size();
     const bool oldOrder = (d["paramOrder"] | 1) < 2;  // saved before the sliders' one order
@@ -1111,10 +1124,42 @@ static void handleRestore() {
 
 // The presets a board starts with: a settings file built in (src/factory_settings.h, made with
 // scripts/make_factory.py from a backup)
+// Factory palettes added later (2026-11-28, for the louder vibes): on a new board after the file's,
+// and offered by Add factory palettes (with the file's own) on a board with its own list
+static const char CLUB_PALETTES[] = R"json([
+{"name":"Electric","colors":["#0018ff","#00e0ff","#ffffff"],"vibe":[16,96]},
+{"name":"Neon","colors":["#ff00d0","#00f0ff"],"vibe":[64,96]},
+{"name":"Acid","colors":["#40ff00","#8000ff"],"vibe":[96,128]},
+{"name":"Strobe red","colors":["#ff0000","#ffffff"],"vibe":[128,128]},
+{"name":"Gold rush","colors":["#ffa800","#ffffff"],"vibe":[32,64]},
+{"name":"Laser show","colors":["#ff0000","#00ff00","#0000ff"],"vibe":[64,96]}])json";
+
+// The factory palettes this list lacks (by name), at the end: the file's, then the club colours.
+// How many were added
+static int paletteAddFactory() {
+    int added = 0;
+    JsonDocument f, c;
+    JsonArray lists[2];
+    if (!deserializeJson(f, FACTORY_SETTINGS)) lists[0] = f["palettes"].as<JsonArray>();
+    if (!deserializeJson(c, CLUB_PALETTES)) lists[1] = c.as<JsonArray>();
+    for (JsonArray l : lists)
+        for (JsonObject q : l) {
+            if (paletteCount >= MAX_PALETTES) break;
+            bool have = false;
+            for (int j = 0; j < paletteCount && !have; j++) have = !strcmp(palettes[j].name, q["name"] | "");
+            if (have) continue;
+            paletteFromJson(q, paletteCount++);
+            added++;
+        }
+    if (added) storeMarkDirty();
+    return added;
+}
+
 bool webLoadFactory() {
     JsonDocument d;
     if (deserializeJson(d, FACTORY_SETTINGS) || settingsCheck(d).length()) return false;
     settingsApply(d);
+    paletteAddFactory();  // the club colours too
     return true;
 }
 

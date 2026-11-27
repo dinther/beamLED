@@ -4,6 +4,7 @@ let N;
 // What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
 const BOX = {
   name: 'beamLED',
+  factoryPalettes: ['Evening', 'Sunset', 'Forest', 'Fire', 'Warm white', 'Red', 'Rainbow', 'Aurora', 'Deep Sea', 'Embers', 'Dusk', 'Candle', 'Beacon', 'Cloud', 'Black', 'sparkle pop', 'Rocket', 'Pogo', 'Electric', 'Neon', 'Acid', 'Strobe red', 'Gold rush', 'Laser show'],  // src/factory_settings.h's and the club colours
   // The settings file: everything on the board, network included (so the hotspot password too)
   file: {
     key: 'beamled',
@@ -169,8 +170,9 @@ const H = {
   palName: 'Palette name, up to 15 characters.',
   palColour: 'Tap to change, drag along to move, drag off (or Delete) to remove.',
   palMid: 'Where the blend is half-way. Double-click (or Home): straight blend. Arrow keys nudge.',
-  palScheme: 'The director\u2019s colour schemes this palette belongs to. While the music sends a scheme, a preset whose palette is not in it plays one that is (the same on every box).',
+  palVibe: 'The moods this palette fits, a stretch of the mood ring (Calm, Fresh, Warm, Euphoric, Energetic, Intense, Moody, Dark, Dreamy, round to Calm). While the director sends a vibe, a preset whose palette doesn’t fit it plays one that does (the same on every box), else the nearest. Drag the two ▼ marks (past an end wraps round); double-click: the whole ring. The white line: the vibe coming in now. Saved.',
   palStops: 'Click the bar to add a colour (up to 7). Drag markers to move them, off the bar to remove (2 stay).',
+  palFactory: 'Adds the factory palettes this list lacks (by name) at the end: the board’s own from new, and the club colours Electric, Neon, Acid, Strobe red, Gold rush and Laser show. Nothing is replaced.',
   palAddPalette: 'New palette at the end: a copy of the last one. Up to 32.',
   palDelete: 'Delete: click twice within 3 s. Its presets switch to the first palette.',
   saveAsNew: 'Renamed: Save makes a new preset with this name; this one goes back to its saved state.',

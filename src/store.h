@@ -100,10 +100,9 @@ struct LinkSettings {
 
 extern Palette palettes[MAX_PALETTES];
 extern int paletteCount;  // 1..MAX_PALETTES
-// The director's colour schemes each palette belongs to (bit s = scheme s, music_block.h), saved
-// under "pscheme". A palette never tagged gets tags from its name (Fire: Fire, ...) on first start.
-extern uint16_t paletteSchemes[MAX_PALETTES];
-uint16_t paletteSchemesByName(const char* name);
+// The stretch of the mood ring each palette fits (music_block.h: from | to << 8), saved under
+// "pvibe"; a list from before the ring converts its colour schemes ("pscheme") once
+extern uint16_t paletteVibes[MAX_PALETTES];
 extern Preset presets[MAX_PRESETS];
 extern PresetSync presetSync[MAX_PRESETS];
 extern int presetCount;  // 1..MAX_PRESETS

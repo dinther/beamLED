@@ -3,6 +3,7 @@
 #include <atomic>
 #include <Arduino.h>
 
+#include "button.h"
 #include "artnet.h"
 #include "config.h"
 #include "effects.h"
@@ -36,8 +37,6 @@ static uint32_t linkAloneSince = 0;
 static int linkPeers = 0;
 
 static const float FADE_ONOFF_S = 1.0f;
-static const uint32_t LONG_PRESS_MS = 700;
-static const uint32_t DOUBLE_MS = 400;  // a second press within this of the first: double press
 
 // ---------------------------------------------------------------- engine
 
@@ -299,17 +298,10 @@ static void renderFrame(float dt) {
     const PresetSync& y = presetSync[settings.current];
     // The palette lock, when on, overrides each preset's own palette (without changing it)
     int pk = paletteLock >= 0 && paletteLock < paletteCount ? paletteLock : p.palette;
-    // The director's colour scheme: the preset's palette when it belongs to it, else one that does
-    // (chosen by the phrase seed, the same on every box); the palette lock set by hand wins
-    if (paletteLock < 0 && musicScheme()) {
-        const uint16_t bit = 1u << musicScheme();
-        if (!(pk < paletteCount && (paletteSchemes[pk] & bit))) {
-            int cand[MAX_PALETTES], n = 0;
-            for (int k = 0; k < paletteCount; k++)
-                if (paletteSchemes[k] & bit) cand[n++] = k;
-            if (n) pk = cand[musicChooseScheme(n)];
-        }
-    }
+    // The director's vibe (a position on the mood ring): the preset's palette when its stretch
+    // covers it, else one whose stretch does (chosen alike on every box), else the nearest; the
+    // palette lock set by hand wins
+    if (paletteLock < 0) pk = musicVibePalette(pk, paletteVibes, paletteCount);
     musicPlayingPalette = pk;
     const Palette& pal = palettes[pk < paletteCount ? pk : 0];
     // The palette tables are rebuilt only when the palette changes
@@ -453,58 +445,33 @@ static void buildOutLut() {
 
 // ---------------------------------------------------------------- button
 
-// Short press: Auto off, and next preset (or on). Double press: Auto on (and the lights on).
-// Long press: on/off. A short press waits DOUBLE_MS to see whether a second one follows.
-static void pollButton() {
-    static bool down = false, longDone = false;
-    static uint32_t changedAt = 0, downAt = 0, shortAt = 0;
-    static bool shortWaiting = false;
-    const bool now = digitalRead(cfg::BUTTON_PIN) == LOW;
-    const uint32_t t = millis();
-    static bool armed = false;  // a press only counts once the button was up: holding it at
-    if (!armed) {               // power-on (config mode) is not a long press
-        armed = !now;
-        return;
-    }
-    if (now != down && t - changedAt > 30) {  // debounce
-        changedAt = t;
-        down = now;
-        if (down) {
-            downAt = t;
-            longDone = false;
-        } else if (!longDone) {  // a short press
-            if (shortWaiting && t - shortAt <= DOUBLE_MS) {  // the second one: double press
-                shortWaiting = false;
-                engineSetOn(true);
-                if (!autoSettings.enabled) {
-                    autoSettings.enabled = 1;
-                    storeMarkDirty();
-                    webChanged();
-                    Serial.println("Auto on");
-                }
-            } else {
-                shortWaiting = true;
-                shortAt = t;
-            }
-        }
-    }
-    if (shortWaiting && !down && t - shortAt > DOUBLE_MS) {  // no second press came: a single one
-        shortWaiting = false;
-        if (autoSettings.enabled) {  // picking by hand ends Auto
-            autoSettings.enabled = 0;
-            storeMarkDirty();
-            webChanged();
-            Serial.println("Auto off");
-        }
+// The button (button.h, the same as LaserBoks'): short press: Auto off, and next preset (or on).
+// Double press: Auto on (and the lights on). Long press: on/off
+static void buttonAutoOff() {
+    if (!autoSettings.enabled) return;
+    autoSettings.enabled = 0;
+    storeMarkDirty();
+    webChanged();
+    Serial.println("Auto off");
+}
+static const ButtonActions BUTTON = {
+    []() {  // picking by hand ends Auto
+        buttonAutoOff();
         if (!isOn) engineSetOn(true);
         else engineSelect(((pending >= 0 ? pending : settings.current) + 1) % presetCount);
-    }
-    if (down && !longDone && t - downAt >= LONG_PRESS_MS) {
-        longDone = true;
-        shortWaiting = false;  // short then long: just the long press
-        engineSetOn(!isOn);
-    }
-}
+    },
+    []() {
+        engineSetOn(true);
+        if (!autoSettings.enabled) {
+            autoSettings.enabled = 1;
+            storeMarkDirty();
+            webChanged();
+            Serial.println("Auto on");
+        }
+    },
+    []() { engineSetOn(!isOn); },
+};
+static void pollButton() { buttonPoll(BUTTON); }
 
 // ---------------------------------------------------------------- main
 
@@ -513,10 +480,8 @@ void setup() {
     renderTask = xTaskGetCurrentTaskHandle();
     Serial.begin(115200);
     Serial.println("\nbeamLED starting");
-    pinMode(cfg::BUTTON_PIN, INPUT_PULLUP);
-    delay(20);  // let the pull-up settle
     // The button held at power-on: config mode (hotspot and web page only, no Art-Net)
-    const bool config = digitalRead(cfg::BUTTON_PIN) == LOW;
+    const bool config = buttonBegin(cfg::BUTTON_PIN);
     if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
     musicLoad("beamled");
