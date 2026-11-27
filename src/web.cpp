@@ -159,7 +159,7 @@ static void sparkleFromJson(JsonObject d) {
 
 static void presetJson(JsonObject o, int i) {
     const Preset& p = presets[i];
-    o["name"] = p.name;
+    o["name"] = String(p.name);  // copied: a const char array is kept by pointer (ArduinoJson 7)
     o["changed"] = presetChanged(i);  // unsaved edits
     o["auto"] = presetInAuto(i);       // in Auto
     if (presetFresh(i)) o["fresh"] = true;  // just added: Save keeps a new name in place
@@ -193,7 +193,7 @@ static void presetJson(JsonObject o, int i) {
 }
 
 static void paletteJson(JsonObject o, const Palette& p) {
-    o["name"] = p.name;
+    o["name"] = String(p.name);  // copied: a const char array is kept by pointer (ArduinoJson 7)
     JsonArray a = o["colors"].to<JsonArray>();
     for (int j = 0; j < p.n; j++) a.add(hexColour(p.c[j]));
     JsonArray s = o["stops"].to<JsonArray>();  // where each colour sits, 0..1

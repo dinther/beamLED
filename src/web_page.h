@@ -66,6 +66,7 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 #elsewhere{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:#121212e8;padding:16px}
 #elsewhere .card{max-width:360px;text-align:center}
 #elsewhere p{margin:6px 0 14px}
+#tip{position:fixed;z-index:9;display:none;bottom:0;box-sizing:border-box;max-height:40vh;overflow:auto;background:#2b2b2b;color:#eee;border-top:2px solid var(--acc);border-radius:10px 10px 0 0;box-shadow:0 -4px 18px #000a;padding:10px 16px calc(10px + env(safe-area-inset-bottom));font-size:14px;line-height:1.45;user-select:text}
 /* beamLED's own styles (after web/common.css) */
 :root{--bg:#121212;--card:#1c1c1c;--line:#333;--fg:#ddd;--dim:#888;--acc:#e0a020;--warn:#d04040}
 h2::before{content:'▾';display:inline-block;width:1.2em;transition:transform .15s}
@@ -117,8 +118,6 @@ select,input[type=text],input[type=password],input[type=number]{flex:1;min-width
 .seq .st.q{background:#3a3a3a}
 .seq .st.on{background:var(--acc)}
 .na .st,.seq .st.na{pointer-events:none}
-
-#tip{position:fixed;z-index:9;display:none;bottom:0;box-sizing:border-box;max-height:40vh;overflow:auto;background:#2b2b2b;color:#eee;border-top:2px solid var(--acc);border-radius:10px 10px 0 0;box-shadow:0 -4px 18px #000a;padding:10px 16px calc(10px + env(safe-area-inset-bottom));font-size:14px;line-height:1.45;pointer-events:none}
 </style></head><body><main id="app">Loading...</main><div id="tip"></div>
 <div id="elsewhere"><div class="card"><p id="elsewhere-text"></p><button class="on" id="elsewhere-go">Continue here</button></div></div>
 <script>
@@ -165,19 +164,29 @@ document.addEventListener('click', e => {
   if (touch) showTip(o);
 }, true);
 function showTip(el) {
+  tipKeep();
   tipFor = el; tipBox.textContent = el.dataset.tip; tipBox.style.display = 'block';
   const app = document.getElementById('app'), m = app.getBoundingClientRect(), cs = getComputedStyle(app);
   const left = Math.max(0, m.left + parseFloat(cs.paddingLeft)), right = Math.min(innerWidth, m.right - parseFloat(cs.paddingRight));
   tipBox.style.left = left + 'px';
   tipBox.style.width = Math.max(0, right - left) + 'px';
 }
-function hideTip() { tipFor = null; tipBox.style.display = 'none'; }
+// The bar takes the mouse: while the mouse is over it, it stays (to read it, scroll it or select
+// its text), whatever happens under it. Leaving a control (or the bar) for a place without a hint,
+// it goes after a moment, so the mouse can travel from the control down to the bar.
+const overBar = () => !touch && tipBox.style.display != 'none' && tipBox.matches(':hover');
+let tipHide = null;
+const tipKeep = () => { clearTimeout(tipHide); tipHide = null; };
+function hideTip() { tipKeep(); if (overBar()) return; tipFor = null; tipBox.style.display = 'none'; }
+const hideTipSoon = () => { if (!tipHide) tipHide = setTimeout(() => { tipHide = null; hideTip(); }, 400); };
 addEventListener('pointerdown', e => { touch = e.pointerType != 'mouse'; }, true);
 document.addEventListener('mouseover', e => {
   if (touch) return;
+  if (tipBox.contains(e.target)) { tipKeep(); return; }
   const t = e.target.closest('[data-tip]');
-  if (!t) hideTip(); else if (t != tipFor) showTip(t);
+  if (!t) hideTipSoon(); else { tipKeep(); if (t != tipFor) showTip(t); }
 });
+tipBox.addEventListener('mouseleave', () => { if (!touch) hideTipSoon(); });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tip]');
   if (touch && t && e.target.tagName == 'LABEL') showTip(t);  // headings fold; their help: long press
@@ -187,7 +196,8 @@ document.addEventListener('contextmenu', e => {
   const t = e.target.closest('[data-tip]');
   if (t && touch) { e.preventDefault(); showTip(t); }
 });
-addEventListener('scroll', () => { if (!touch) hideTip(); }, true);
+// The page scrolling takes the control away from under the mouse (the bar's own scrolling doesn't)
+addEventListener('scroll', e => { if (!touch && e.target != tipBox) hideTip(); }, true);
 
 // ==== The page's state and requests (S: the state from /api/state plus S.effects from /api/effects,
 // the list of effects or programs; each box's web/box.js defines BOX, H and draw())

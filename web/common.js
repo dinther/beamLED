@@ -41,19 +41,29 @@ document.addEventListener('click', e => {
   if (touch) showTip(o);
 }, true);
 function showTip(el) {
+  tipKeep();
   tipFor = el; tipBox.textContent = el.dataset.tip; tipBox.style.display = 'block';
   const app = document.getElementById('app'), m = app.getBoundingClientRect(), cs = getComputedStyle(app);
   const left = Math.max(0, m.left + parseFloat(cs.paddingLeft)), right = Math.min(innerWidth, m.right - parseFloat(cs.paddingRight));
   tipBox.style.left = left + 'px';
   tipBox.style.width = Math.max(0, right - left) + 'px';
 }
-function hideTip() { tipFor = null; tipBox.style.display = 'none'; }
+// The bar takes the mouse: while the mouse is over it, it stays (to read it, scroll it or select
+// its text), whatever happens under it. Leaving a control (or the bar) for a place without a hint,
+// it goes after a moment, so the mouse can travel from the control down to the bar.
+const overBar = () => !touch && tipBox.style.display != 'none' && tipBox.matches(':hover');
+let tipHide = null;
+const tipKeep = () => { clearTimeout(tipHide); tipHide = null; };
+function hideTip() { tipKeep(); if (overBar()) return; tipFor = null; tipBox.style.display = 'none'; }
+const hideTipSoon = () => { if (!tipHide) tipHide = setTimeout(() => { tipHide = null; hideTip(); }, 400); };
 addEventListener('pointerdown', e => { touch = e.pointerType != 'mouse'; }, true);
 document.addEventListener('mouseover', e => {
   if (touch) return;
+  if (tipBox.contains(e.target)) { tipKeep(); return; }
   const t = e.target.closest('[data-tip]');
-  if (!t) hideTip(); else if (t != tipFor) showTip(t);
+  if (!t) hideTipSoon(); else { tipKeep(); if (t != tipFor) showTip(t); }
 });
+tipBox.addEventListener('mouseleave', () => { if (!touch) hideTipSoon(); });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tip]');
   if (touch && t && e.target.tagName == 'LABEL') showTip(t);  // headings fold; their help: long press
@@ -63,7 +73,8 @@ document.addEventListener('contextmenu', e => {
   const t = e.target.closest('[data-tip]');
   if (t && touch) { e.preventDefault(); showTip(t); }
 });
-addEventListener('scroll', () => { if (!touch) hideTip(); }, true);
+// The page scrolling takes the control away from under the mouse (the bar's own scrolling doesn't)
+addEventListener('scroll', e => { if (!touch && e.target != tipBox) hideTip(); }, true);
 
 // ==== The page's state and requests (S: the state from /api/state plus S.effects from /api/effects,
 // the list of effects or programs; each box's web/box.js defines BOX, H and draw())
