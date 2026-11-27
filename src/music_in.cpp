@@ -6,6 +6,7 @@
 #include <lwip/sockets.h>
 #include <math.h>
 
+#include "effects.h"
 #include "link_clock.h"  // BeatTime
 #include "net.h"
 
@@ -32,12 +33,14 @@ static double localBeat = 0;
 void musicLoad() {
     Preferences p;
     p.begin("beamled", true);
-    if (p.isKey("music") && p.getBytesLength("music") == sizeof(musicSettings))
-        p.getBytes("music", &musicSettings, sizeof(musicSettings));
+    const size_t len = p.isKey("music") ? p.getBytesLength("music") : 0;
+    if (len == sizeof(musicSettings) || len == 6)  // 6: from before depth
+        p.getBytes("music", &musicSettings, len);
     p.end();
     musicSettings.enabled = musicSettings.enabled ? 1 : 0;
     musicSettings.universe = constrain(musicSettings.universe, 1, 63999);
     musicSettings.address = constrain(musicSettings.address, 1, 512 - MUSIC_CHANNELS + 1);
+    if (!(musicSettings.depth >= 0 && musicSettings.depth <= 1)) musicSettings.depth = 1;
 }
 
 void musicSave() {
@@ -175,6 +178,34 @@ void musicClock(BeatTime& beat, float dt, float aheadMs) {
     if (beat.phase < 0) beat.phase += 4;
 }
 
+static float intensity = 0.5f;
+float musicIntensity() { return intensity; }
+
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float dt) {
+    // The bar's intensity target, followed over about half a second (it steps on bar lines)
+    const bool analysed = musicSettings.enabled && musicFresh() && (block[10] & 0x80);
+    const float want = analysed ? block[11] / 255.f : 0.5f;
+    intensity += (want - intensity) * (1.f - expf(-dt / 0.4f));
+    const float x = (intensity - 0.5f) * musicSettings.depth;  // -0.5 (quietest) .. 0.5 (fullest)
+    if (fabsf(x) < 1e-4f) return;
+    for (int j = 0; j < def.n; j++) {
+        const ParamDef& d = def.params[j];
+        const float span = d.max - d.min;
+        float v = pp[j];
+        switch (effectsParamRole(e, j)) {
+            case ROLE_SPEED:  // half as fast in the quietest bars, twice in the fullest
+                if (beatsTiming && j == def.speedParam) continue;
+                v *= exp2f(2.f * x);
+                break;
+            case ROLE_CONTRAST: v += x * span * 0.6f; break;     // harder gaps when full
+            case ROLE_SOFTNESS: v -= x * span * 0.6f; break;     // crisper when full, hazy when quiet
+            case ROLE_BACKGROUND: v -= x * span * 0.3f; break;   // a glow when quiet, black when full
+            default: continue;
+        }
+        pp[j] = constrain(v, d.min, d.max);
+    }
+}
+
 String musicStatusText() {
     if (!musicSettings.enabled) return "Disabled";
     String s = "sACN universe " + String(musicSettings.universe) + ", address " + String(musicSettings.address);
@@ -183,5 +214,7 @@ String musicStatusText() {
     if (!musicFresh()) return s + " · nothing for " + String((millis() - rxMs) / 1000) + " s";
     s += " · from " + IPAddress(source).toString();
     s += active ? " · following, " + String(60.0 + block[0] / 2.0, 1) + " BPM" : " · clock not valid (own beat)";
+    if (block[10] & 0x80) s += " · intensity " + String((int)roundf(intensity * 100)) + "%";
+    else s += " · no audio analysis";
     return s;
 }

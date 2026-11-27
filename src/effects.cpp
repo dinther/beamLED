@@ -1309,6 +1309,42 @@ const EffectDef EFFECTS[] = {
 };
 const int NUM_EFFECTS = sizeof(EFFECTS) / sizeof(EFFECTS[0]);
 
+// What each slider does for the music (one letter per slider, in EFFECTS order; see effects.h
+// ParamRole). New effects add a line here.
+static const char* const ROLES[] = {
+    "szdkc.op",   // Rolling bars: Speed, Band width, Angle, Softness, Dark gaps, Gap width, Colour step, Offset
+    "sznkb",      // Searchlights: Speed, Beam radius, Beams, Softness, Background
+    "szndppob",   // Lighthouse: Speed, Beam width, Beams, Angle, Centre X, Centre Y, Colour spread, Background
+    "sz.sdkpp",   // Clouds: Speed, Cloud size, Coverage, Evolve, Angle, Softness, Offset X, Offset Y
+    "n.ob",       // Sparkle: Density, Twinkle time, Colour drift, Background
+    "sznd..kb",   // Sweeps: Speed, Bar width, Bars, Angle, Angle change, Trail, Softness, Background
+    "sz.scop",    // Plaid: Speed, Stripe spacing, Cross angle, Turn, Dark gaps, Colour drift, Offset
+    "sz.skcop",   // Rings: Speed, Ring spacing, Wander, Wander speed, Softness, Dark gaps, Colour step, Offset
+    "szszppob",   // Drops: Speed, Ring width, Drops per minute, Max radius, Centre X, Centre Y, Colour step, Background
+    "o.dppp",     // Gradient: Spread, Radial, Angle, Centre X, Centre Y, Colour offset
+    ".z.n.sz.",   // Shapes: New shape every, Size, Shape, Count, Size variety, Turn, Line width, Fill
+    "sz.ob",      // Strobe: Speed, Size, Flash length, Colour, Background
+    "s.n..ppz",   // Tunnel: Speed, Swing, Fibres, Twist, Twin, Centre X, Centre Y, Line width
+    "szs..k..",   // Chain: Speed, Length, Shots per minute, Fade, Snake, Softness, Fade shape, Auto fire
+};
+static_assert(sizeof(ROLES) / sizeof(ROLES[0]) == sizeof(EFFECTS) / sizeof(EFFECTS[0]), "a role line per effect");
+
+ParamRole effectsParamRole(int e, int j) {
+    if (e < 0 || e >= NUM_EFFECTS || j < 0 || j >= EFFECTS[e].n || j >= (int)strlen(ROLES[e])) return ROLE_NONE;
+    switch (ROLES[e][j]) {
+        case 's': return ROLE_SPEED;
+        case 'z': return ROLE_SIZE;
+        case 'n': return ROLE_COUNT;
+        case 'c': return ROLE_CONTRAST;
+        case 'k': return ROLE_SOFTNESS;
+        case 'b': return ROLE_BACKGROUND;
+        case 'd': return ROLE_DIRECTION;
+        case 'p': return ROLE_POSITION;
+        case 'o': return ROLE_COLOUR;
+        default: return ROLE_NONE;
+    }
+}
+
 // The slider order before 2026-11-19 (when every effect moved to the one order above), for
 // converting presets and backups saved with it: OLD_POS[effect][slider now] = its place then
 static const int8_t OLD_POS[][MAXP] = {

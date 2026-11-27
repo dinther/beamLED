@@ -275,6 +275,8 @@ static void statusJson(JsonObject o) {
     m["fresh"] = musicFresh();
     m["following"] = musicClockActive();
     m["packets"] = musicPackets();
+    m["depth"] = musicSettings.depth;
+    m["intensity"] = roundf(musicIntensity() * 100) / 100;
     m["text"] = musicStatusText();
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
@@ -704,6 +706,7 @@ static void handleMusic() {
     if (d["enabled"].is<bool>()) musicSettings.enabled = d["enabled"].as<bool>() ? 1 : 0;
     if (d["universe"].is<int>()) musicSettings.universe = constrain(d["universe"].as<int>(), 1, 63999);
     if (d["address"].is<int>()) musicSettings.address = constrain(d["address"].as<int>(), 1, 512 - MUSIC_CHANNELS + 1);
+    if (d["depth"].is<float>()) musicSettings.depth = constrain(d["depth"].as<float>(), 0.f, 1.f);
     musicSave();
     webChanged();
     handleStatus();
@@ -802,6 +805,7 @@ static void handleBackup() {
     mu["enabled"] = musicSettings.enabled != 0;
     mu["universe"] = musicSettings.universe;
     mu["address"] = musicSettings.address;
+    mu["depth"] = musicSettings.depth;
     JsonObject a = d["auto"].to<JsonObject>();
     a["enabled"] = autoSettings.enabled != 0;
     a["inBars"] = autoSettings.inBars != 0;
@@ -952,6 +956,7 @@ static void settingsApply(JsonDocument& d) {
         musicSettings.enabled = (mu["enabled"] | false) ? 1 : 0;
         musicSettings.universe = constrain(mu["universe"] | 100, 1, 63999);
         musicSettings.address = constrain(mu["address"] | 1, 1, 512 - MUSIC_CHANNELS + 1);
+        musicSettings.depth = constrain(mu["depth"] | 1.f, 0.f, 1.f);
         musicSave();
     }
     JsonObject a = d["auto"];

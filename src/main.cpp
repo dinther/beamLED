@@ -335,6 +335,8 @@ static void renderFrame(float dt) {
         if (d.step >= 1) v = roundf(v);
         pp[mo.target - 1] = v;
     }
+    // The music's intensity moves speed, contrast and background (on top of the Animations)
+    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0, dt);
     effectsToUnits(e, pp);  // lengths and speeds from % of the layout's shorter side to its units
     Ctx c{pp, edt, effState, lutWrap, lutLin, leds, beat.beat, (float)beat.bpm, cycleBeats, y.reverse != 0,
           presetSteps[settings.current].lane, levels.effect / 255.f};

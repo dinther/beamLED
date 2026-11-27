@@ -20,6 +20,8 @@ struct MusicSettings {
     uint8_t enabled = 0;
     uint16_t universe = 100;  // sACN numbering, 1..63999 (100: clear of the LED rows on 0-29)
     uint16_t address = 1;   // the block's start address, 1..512 - 16
+    float depth = 1;        // how far the music moves the sliders: 0 = not at all, 1 = full
+                            // (added later: a 6-byte save loads it as 1)
 };
 extern MusicSettings musicSettings;
 
@@ -32,6 +34,14 @@ void musicClock(BeatTime& beat, float dt, float aheadMs);
 bool musicClockActive();      // the beat follows the block this frame
 bool musicFresh();            // a block arrived in the last second
 const uint8_t* musicBlock();  // the last block, MUSIC_CHANNELS values (zeros before any)
+// The music's intensity (channel 12) as the sliders follow it, 0..1, smoothed; 0.5 (the preset as
+// it is) without a fresh block with an analysis
+float musicIntensity();
+// Once a frame, before rendering: speed, contrast, softness and background sliders of effect `e`
+// in pp (after the preset's Animations) moved by the intensity, inside each slider's range.
+// beatsTiming: the effect's speed slider is replaced by the beat cycle and left alone.
+struct EffectDef;
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float dt);
 uint32_t musicPackets();      // blocks taken in since power-up
 uint32_t musicSource();       // the sender's IPv4 address (as IPAddress's uint32), 0 before any
 String musicStatusText();     // one line for the page

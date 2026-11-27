@@ -53,6 +53,13 @@ struct EffectDef {
 
 extern const EffectDef EFFECTS[];
 extern const int NUM_EFFECTS;
+// What a slider does for the music (the director's block, see music_in.h): speed, size, count,
+// contrast (more = harder: Dark gaps), softness (more = softer), background, direction, position,
+// colour; NONE: left as the preset has it. Speed, contrast, softness and background follow the
+// music's intensity; the others are for changes on the bar line (later).
+enum ParamRole : uint8_t { ROLE_NONE, ROLE_SPEED, ROLE_SIZE, ROLE_COUNT, ROLE_CONTRAST, ROLE_SOFTNESS,
+                           ROLE_BACKGROUND, ROLE_DIRECTION, ROLE_POSITION, ROLE_COLOUR };
+ParamRole effectsParamRole(int e, int j);
 // Presets and backups saved before 2026-11-19 hold an effect's sliders in its old order: these
 // move them to the order of EFFECTS (and back), or one old slider number to its number now
 void effectsParamsFromOldOrder(int e, float* p);
