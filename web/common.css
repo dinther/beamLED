@@ -1,0 +1,56 @@
+/* ---- web/common.css: shared by beamLED and LaserBoks, byte for byte the same in both repos.
+   scripts/build_page.py puts it ahead of each box's own web/box.css. */
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:12px 16px 40px}
+h1{font-size:20px;margin:0;flex:1}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:22px 0 8px;cursor:pointer;user-select:none}
+[hidden]{display:none!important}
+.na{opacity:.4;cursor:not-allowed}
+.na input,.na select,.na .pdd{pointer-events:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+button{background:#2a2a2a;color:var(--fg);border:1px solid #444;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#000}
+button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
+.top{display:flex;align-items:center;gap:10px}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.presets button{text-align:left;padding:9px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.presets button.add{text-align:center;color:var(--dim)}
+.presets button.out{opacity:.5}
+.auto{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.auto select{flex:0 1 auto}
+.auto input[type=number]{flex:0 0 80px;width:80px}
+.auto .hint{margin-left:auto}
+.motion{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}
+.curve{display:block;width:100%;height:44px}
+.curve path{fill:none;stroke:var(--acc);stroke-width:2}
+.curve line{stroke:#444;stroke-width:1}
+.lim{position:relative;flex:1;min-width:0;display:flex;align-items:center}
+.lim input[type=range]{flex:1;min-width:0}
+.lim .mk{position:absolute;top:100%;width:12px;height:10px;margin:-3px 0 0 -6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none;opacity:.35}
+.lim .mk.set{opacity:1}
+.charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
+.row{display:flex;align-items:center;gap:10px;margin:7px 0}
+.row label{flex:0 0 130px;color:#bbb}
+.row input[type=range]{flex:1;min-width:0;accent-color:var(--acc)}
+.pal-add{margin-top:8px}
+.hint{color:var(--dim);font-size:13px}
+[data-tip] label,label[data-tip],h2[data-tip]{cursor:help;text-decoration:underline dotted #555;text-underline-offset:3px}
+.pdd{flex:1;min-width:0;position:relative}
+.pdd>button{width:100%;padding:0;border-radius:6px;overflow:hidden;display:flex}
+.pdd .g{flex:1;display:block;padding:7px 10px;color:#fff;font-weight:600;text-align:left;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pdd>button .g::after{content:'▾';float:right;margin-left:8px}
+.pdd ul{position:absolute;z-index:20;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:#1b1b1b;border:1px solid #444;border-radius:8px;max-height:60vh;overflow:auto;box-shadow:0 6px 18px #000a}
+.pdd li{margin:4px 0;border-radius:5px;overflow:hidden;cursor:pointer;outline:none}
+.pdd li.sel{box-shadow:0 0 0 2px var(--acc)}
+.pdd li:hover,.pdd li:focus-visible{box-shadow:0 0 0 2px #fffa}
+.pal:last-child{border-bottom:0}
+.pal .stop{position:absolute;top:-6px;width:20px;height:28px;margin-left:-10px;border-radius:5px;border:2px solid #fff;box-shadow:0 0 0 1px #000a;cursor:pointer;touch-action:none}
+.pal .stop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pal .stop.off{opacity:.25;border-style:dashed}
+.pal .stop input[type=color]{position:absolute;left:0;top:100%;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.pal .stop:hover,.pal .stop.drag{border-color:var(--acc)}
+.pal .mid{position:absolute;top:19px;width:10px;height:10px;margin-left:-5px;background:#bbb;border:1px solid #000;transform:rotate(45deg);cursor:ew-resize;touch-action:none}
+.pal .mid.set{background:var(--acc)}
+.pal .mid:hover,.pal .mid.drag{background:#fff}
+.pal .mid:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
