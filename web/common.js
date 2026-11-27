@@ -111,7 +111,7 @@ function throttle(k, fn) {
 // Each box keeps one unit (the one in the slider's name: LaserBoks per beat, beamLED per second);
 // the page shows the other where the timing calls for it, counting a beat as 0.5 s (120 BPM), so
 // switching the timing keeps the look at 120 BPM. Read from the unit in brackets:
-//   beats/x  -> s/x (x0.5)    rounds/bar -> rounds/min (x30)    x/beat -> x/s (x2)        [per beat, shown in Time]
+//   beats/x  -> s/x (x0.5)    beats -> s (x0.5)    rounds/bar -> rounds/min (x30)    x/beat -> x/s (x2)   [per beat, shown in Time]
 //   x/s -> x/beat (x0.5)      rpm -> deg/beat (x3)    Hz -> per beat (x0.5)    s -> beats (x2)   [per second, in Tempo and Beats]
 // Animations' From and To and the music's limits on such a slider show the same unit
 function unitView(d, timing) {
@@ -122,6 +122,7 @@ function unitView(d, timing) {
   let r = null, x;
   if ((x = /^beats\/(.+)$/.exec(u))) r = ['s/' + x[1], 0.5, true];
   else if (u == 'rounds/bar') r = ['rounds/min', 30, true];
+  else if (u == 'beats') r = ['s', 0.5, true];
   else if ((x = /^(.+)\/beat$/.exec(u))) r = [x[1] + '/s', 2, true];
   else if (u == 'rpm') r = ['deg/beat', 3, false];
   else if (u == 'Hz') r = ['per beat', 0.5, false];
