@@ -213,7 +213,7 @@ const H = {
 // Palette lock: every preset plays one palette (live only, not saved)
 function lockRow() {
   const lock = S.paletteLock == null ? -1 : S.paletteLock;
-  const items = [{name: 'Each preset’s own', bg: 'linear-gradient(90deg,#3a3a3a,#5a5a5a)'}]
+  const items = () => [{name: 'Each preset’s own', bg: 'linear-gradient(90deg,#3a3a3a,#5a5a5a)'}]
     .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
   return gradSelect('Palette lock', items, lock + 1, v => {
     S.paletteLock = v - 1; post('/api/set', {paletteLock: v - 1}); draw(); }, H.paletteLock);
@@ -242,10 +242,12 @@ function sparkleRows(p, ef) {
   const bRow = field('Bursts', burst, H.sparkleBurst);
   if (!sk.beat) off(bRow, 'needs a Sparkle timing other than Free.');
   rows.push(bRow);
-  const own = S.palettes[S.paletteLock >= 0 ? S.paletteLock : p.palette] || S.palettes[0];
-  const items = [{name: 'White', bg: 'linear-gradient(90deg,#8a8a8a,#e0e0e0)'},
-                 {name: 'Preset’s palette (now ' + own.name + ')', bg: palGrad(own)}]
-    .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
+  const items = () => {
+    const own = S.palettes[S.paletteLock >= 0 ? S.paletteLock : p.palette] || S.palettes[0];
+    return [{name: 'White', bg: 'linear-gradient(90deg,#8a8a8a,#e0e0e0)'},
+            {name: 'Preset’s palette (now ' + own.name + ')', bg: palGrad(own)}]
+      .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
+  };
   rows.push(gradSelect('Sparkle colour', items, sk.colour || 0, v => { sk.colour = v; send({colour: v}); draw(); }, H.sparkleColour));
   // On a cube curve: the left half gives the fine steps that matter (a hundred or more twinkles
   // start every second), the right end still reaches 0.5 and 1. The value itself is the step.

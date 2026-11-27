@@ -60,6 +60,8 @@ addEventListener('pointerdown', e => { touch = e.pointerType != 'mouse'; }, true
 document.addEventListener('mouseover', e => {
   if (touch) return;
   if (tipBox.contains(e.target)) { tipKeep(); return; }
+  // An open palette list: no hint over it (the bar would cover its lowest entries)
+  if (typeof openMenu != 'undefined' && openMenu && e.target.closest && e.target.closest('.pdd ul')) { hideTip(); return; }
   const t = e.target.closest('[data-tip]');
   if (!t) hideTipSoon(); else { tipKeep(); if (t != tipFor) showTip(t); }
 });
@@ -148,17 +150,21 @@ const palGrad = q => {
 // The palette picker; a box may draw each palette its own way (BOX.palBg: LaserBoks, one round
 // as the laser plays it)
 function paletteSelect(label, val, onch, help) {
-  return gradSelect(label, S.palettes.map(q => ({name: q.name, bg: BOX.palBg ? BOX.palBg(q) : palGrad(q)})), val, onch, help);
+  return gradSelect(label, () => S.palettes.map(q => ({name: q.name, bg: BOX.palBg ? BOX.palBg(q) : palGrad(q)})), val, onch, help);
 }
-// A picker of gradient strips with a name on each: items [{name, bg}]
+// A picker of gradient strips with a name on each: items [{name, bg}], or a function giving them
+// (the palettes as they are now: an edited palette shows at once, in the face and the list).
+// wrap.refresh() shows the face again (the palette editor calls it while a palette changes)
 function gradSelect(label, items, val, onch, help) {
+  const now = () => typeof items == 'function' ? items() : items;
   const wrap = h('div', {className: 'pdd'});
   const face = h('span', {className: 'g'});
   const btn = h('button', {type: 'button'}, face);
   btn.setAttribute('aria-haspopup', 'listbox');
   btn.setAttribute('aria-expanded', 'false');
-  const show = v => { const q = items[v]; face.textContent = q ? q.name : '?'; face.style.background = q ? q.bg : ''; };
+  const show = v => { const q = now()[v]; face.textContent = q ? q.name : '?'; face.style.background = q ? q.bg : ''; };
   show(val);
+  wrap.refresh = () => show(val);
   let list = null;
   const outside = e => { if (!wrap.contains(e.target)) close(); };
   const close = () => {
@@ -173,7 +179,7 @@ function gradSelect(label, items, val, onch, help) {
   btn.onclick = () => {
     if (list) { close(); return; }
     list = h('ul', {role: 'listbox'});
-    items.forEach((q, i) => {
+    now().forEach((q, i) => {
       const g = h('span', {className: 'g', textContent: q.name});
       g.style.background = q.bg;
       const li = h('li', {role: 'option', tabIndex: -1, className: i == val ? 'sel' : ''}, g);
@@ -188,6 +194,7 @@ function gradSelect(label, items, val, onch, help) {
       list.append(li);
     });
     wrap.append(list);
+    hideTip();
     openMenu = wrap;  // an open list counts as editing: redraws wait until it closes
     btn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', outside, true);
@@ -650,8 +657,8 @@ function paletteEditor(q, i) {
   const paint = () => {
     sw.style.background = palGrad(q);
     if (pl) pl.style.background = palGrad(played(q));
-    const cp = S.presets[S.current];  // the playing preset's picker shows it too
-    if (cp && i == cp.palette) { const g = document.querySelector('#presetCard .pdd .g'); if (g) g.style.background = (BOX.palBg || palGrad)(q); }
+    // Every palette picker on the page (the preset's, beamLED's lock and sparkle colour) shows it as it is now
+    document.querySelectorAll('.pdd').forEach(w => { if (w.refresh) w.refresh(); });
   };
   const send1 = o => throttle('pal' + i + Object.keys(o).join(), () => post('/api/palette', Object.assign({index: i}, o)));
   const sendCols = () => send1({colors: q.colors, stops: q.stops, mids: q.mids});
