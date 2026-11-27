@@ -248,6 +248,23 @@ function gradSelect(label, items, val, onch, help) {
 function field(label, input, help) { return tip(h('div', {className: 'row'}, h('label', {textContent: label}), input), help); }
 const button = (text, help, props = {}) => tip(h('button', Object.assign({textContent: text}, props)), help);
 const heading = (text, help) => tip(h('h2', {textContent: text}), help);
+// A redraw that leaves the page where it was: the section heading at the top of the window stays at
+// the same height on the screen, whatever changed above it (a new preset's card is taller or shorter)
+function drawKept() {
+  const app = document.getElementById('app');
+  let anchor = null;
+  for (const e of document.querySelectorAll('h2')) {
+    const top = e.getBoundingClientRect().top;
+    if (top <= innerHeight / 3 || !anchor) anchor = {text: e.textContent, top};
+    if (top > innerHeight / 3) break;
+  }
+  if (app) app.style.minHeight = app.offsetHeight + 'px';  // the page keeps its height while it is rebuilt
+  draw();
+  if (app) app.style.minHeight = '';
+  if (!anchor || scrollY == 0 && anchor.top > 0) return;
+  const e = [...document.querySelectorAll('h2')].find(x => x.textContent == anchor.text);
+  if (e) scrollBy(0, e.getBoundingClientRect().top - anchor.top);
+}
 
 // The settings from the board. When it can't be reached (restarting, network) this says so and
 // tries again every 2 s, instead of leaving the page stuck.
@@ -262,7 +279,7 @@ async function loadOnce() {
       st.effects = await getJson('/api/effects?v=' + encodeURIComponent(st.effectsVersion || st.build));
       if (BOX.loadExtra) await BOX.loadExtra(st);
       S = st;
-      draw();
+      drawKept();
       return;
     } catch (e) {
       const el = document.getElementById('status') || document.getElementById('app');
@@ -274,7 +291,7 @@ async function loadOnce() {
 
 // The preset list changed on the board: take its state
 // A reply with the whole state: keep the effects (fetched once per build, not in the reply)
-const useState = st => { S = Object.assign(st, {effects: S.effects}); draw(); };
+const useState = st => { S = Object.assign(st, {effects: S.effects}); drawKept(); };
 const presetList = o => post('/api/presets', o).then(useState);
 
 // The preset list (click plays) with Auto under it
@@ -1176,7 +1193,7 @@ const editing = () => held || (openMenu && openMenu.isConnected) || (document.ac
 function settle() {
   if (editing()) return;
   if (reloadDue) { reloadDue = false; redrawDue = false; load(); }
-  else if (redrawDue) { redrawDue = false; draw(); }
+  else if (redrawDue) { redrawDue = false; drawKept(); }
 }
 const redraw = () => { redrawDue = true; settle(); };
 function moveSlider(key, v) {
