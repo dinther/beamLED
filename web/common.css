@@ -54,3 +54,6 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .pal .mid.set{background:var(--acc)}
 .pal .mid:hover,.pal .mid.drag{background:#fff}
 .pal .mid:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#elsewhere{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:#121212e8;padding:16px}
+#elsewhere .card{max-width:360px;text-align:center}
+#elsewhere p{margin:6px 0 14px}

@@ -1,17 +1,73 @@
 // beamLED's own page script (after web/common.js)
-let S, N;
-let saveBtn = null, revertBtn = null;  // the playing preset's Save and Revert: lit by any edit
-// Clicking a preset plays it at once; unsaved changes stay with the one left (marked) until Save or Revert
-function switchPreset(i) { S.current = i; S.on = true; post('/api/set', {current: i}); draw(); }
-function markChanged(i) {
-  if (!S || !S.presets[i]) return;
-  S.presets[i].changed = true;
-  if (saveBtn && i == S.current) { on(saveBtn); saveBtn.className = 'on'; saveBtn.textContent = 'Save •'; }
-  if (revertBtn && i == S.current) on(revertBtn);
-}
-const post = (u, o) => {
-  if (u == '/api/preset' && !o.save && !o.revert && o.auto == null) markChanged(o.index);  // In Auto isn't a preset edit
-  return fetch(u, {method: 'POST', body: JSON.stringify(o)}).then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }));
+let N;
+
+// What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
+const BOX = {
+  name: 'beamLED',
+  effectLabel: 'Effect',
+  wsPath: '/',
+  switchFade: true,  // presets change with a fade (Auto's Switch fade)
+  // What the music does to a slider (its role letter): [what moves it, what it does]
+  roleText: {
+    s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
+    c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
+    k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
+    b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
+    z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
+    n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
+    o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
+    d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
+    p: ['events', 'Position: a new spot on each event.'],
+  },
+  loadExtra: async () => { N = await getJson('/api/net'); },
+  afterFold: () => previewSync(),
+  // OSC bundles from the board (slider moves) and the preview's frames ("BLP5")
+  onBinary: data => {
+    const u8 = new Uint8Array(data);
+    if (u8[0] == 66 && u8[1] == 76 && u8[2] == 80 && u8[3] == 53) { const f = unpack565(data); return f && drawPreview(f); }
+    for (const [addr, v] of oscMessages(data)) oscValue(addr, v);
+  },
+  onAccepted: ws => { ws.send(JSON.stringify({COMMAND: 'LISTEN', DATA: '/'})); pvOn = false; previewSync(); },
+  paletteNote: () => {
+    const locked = S.paletteLock >= 0 && S.palettes[S.paletteLock];
+    return locked ? ' Now the Palette lock (top) plays ' + locked.name + ' instead; this choice is kept and plays again when the lock is off.' : '';
+  },
+  presetRows: p => {
+    const mirX = h('input', {type: 'checkbox', checked: !!p.mirrorX});
+    mirX.onchange = () => { p.mirrorX = mirX.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirrorX: mirX.checked}); };
+    const mir = h('input', {type: 'checkbox', checked: !!p.mirror});
+    mir.onchange = () => { p.mirror = mir.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirror: mir.checked}); };
+    return [field('Mirror X', mirX, H.mirrorX), field('Mirror Y', mir, H.mirror)];
+  },
+  timingModes: ef => ef.steps ? ['Frequency', 'Frequency, follow tempo', 'Beats'] : ['Time', 'Time, follow tempo', 'Beats'],
+  afterTiming: (p, ef, inBeats) => ef.steps ? [stepGrid(p, !inBeats)] : [],
+  // Sliders go out as OSC over the live connection (an HTTP request without it)
+  sendParam: (p, j, v, d) => liveSend('/beamled/slider' + (j + 1), (v - d.min) / (d.max - d.min), () => post('/api/preset', {index: S.current, params: p.params})),
+  // Sliders that only count for one setting of a switch slider (Radial): greyed while it is the
+  // other way. A switch moved by a motion can be either, so nothing is greyed then.
+  paramDeps: (ef, p, rows, moved) => {
+    const rad = ef.params.findIndex(d => d.name == 'Radial'), arm = ef.params.findIndex(d => d.name == 'Arms');
+    return () => {
+      ef.params.forEach((d, j) => {
+        if (moved(j)) return;  // greyed for its motion already
+        let why = null, rule = false;
+        if (rad >= 0 && (/^Centre [XY]$/.test(d.name) || /^Angle/.test(d.name))) {  // Gradient
+          rule = true;
+          const radial = p.params[rad] >= 0.5;
+          if (!moved(rad) && !radial && d.name.startsWith('Centre')) why = 'Radial is off.';
+          if (!moved(rad) && radial && d.name.startsWith('Angle')) why = 'Radial is on.';
+        }
+        if (arm >= 0 && (d.name == 'Weave' || d.name.startsWith('Turn'))) {  // Fibres
+          rule = true;
+          if (!moved(arm) && p.params[arm] < 0.5) why = 'Arms is 0.';
+        }
+        if (!rule) return;
+        if (why) off(rows[j], why); else on(rows[j]);
+      });
+    };
+  },
+  afterSliders: p => [slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
+    v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse')],
 };
 
 // Sliders go to the board as OSC over the live connection: the latest value of each address
@@ -37,13 +93,6 @@ function liveSend(addr, v, fallback, persist) {
   oscOut[addr] = v;
   if (!oscQueued) { oscQueued = true; requestAnimationFrame(flushOsc); }
   if (persist) { clearTimeout(persistTimer[addr]); persistTimer[addr] = setTimeout(fallback, 500); }
-}
-// At most one request per key every 120 ms while a slider moves; the last value always goes out
-const pend = {};
-function throttle(k, fn) {
-  if (pend[k]) { pend[k] = fn; return; }
-  fn(); pend[k] = true;
-  setTimeout(() => { const f = pend[k]; delete pend[k]; if (typeof f == 'function') throttle(k, f); }, 120);
 }
 
 
@@ -143,125 +192,7 @@ const H = {
   netSave: 'Save and restart (lights out for a few seconds).',
 };
 
-// Sliders by key, so a change pushed by the board moves them in place (no redraw)
-let sliders = {};
-function slider(label, min, max, step, val, fmt, onin, help, key) {
-  const o = h('output', {textContent: fmt(val)});
-  const r = h('input', {type: 'range', min, max, step, value: val});
-  r.oninput = () => { o.textContent = fmt(+r.value); onin(+r.value); };
-  if (key) sliders[key] = {r, o, fmt};
-  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), r, o), help);
-}
-function select(label, items, val, onch, help) {
-  const s = h('select');
-  items.forEach((t, i) => s.append(h('option', {value: i, textContent: t, selected: i == val})));
-  s.onchange = () => onch(+s.value);
-  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), s), help);
-}
-// The palette picker: each palette drawn as its gradient with its name on top
-const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-const palGrad = q => {
-  const st = q.stops && q.stops.length == q.colors.length ? q.stops : evenStops(q.colors.length);
-  const mids = q.mids && q.mids.length == q.colors.length - 1 ? q.mids : [];
-  const parts = [];
-  q.colors.forEach((c, j) => {
-    parts.push(c + ' ' + (st[j] * 100).toFixed(1) + '%');
-    // A midpoint: the board's curve. Above the middle that is a CSS colour hint's (f^k); below it
-    // its mirror image (1 - (1-f)^k), which CSS can't draw: there, colour stops along the curve
-    const m = mids[j];
-    if (m != null && Math.abs(m - 0.5) > 1e-3 && j < q.colors.length - 1) {
-      if (m > 0.5) parts.push(((st[j] + m * (st[j + 1] - st[j])) * 100).toFixed(1) + '%');
-      else {
-        const A = hexRgb(c), B = hexRgb(q.colors[j + 1]), k = Math.log(0.5) / Math.log(1 - m);
-        for (let s = 1; s < 12; s++) {
-          const f = s / 12, b = 1 - Math.pow(1 - f, k);
-          const rgb = A.map((v, n) => Math.round(v + (B[n] - v) * b));
-          parts.push('rgb(' + rgb.join(',') + ') ' + ((st[j] + f * (st[j + 1] - st[j])) * 100).toFixed(2) + '%');
-        }
-      }
-    }
-  });
-  return 'linear-gradient(90deg,' + parts.join(',') + ')';
-};
-function paletteSelect(label, val, onch, help) {
-  return gradSelect(label, S.palettes.map(q => ({name: q.name, bg: palGrad(q)})), val, onch, help);
-}
-// A picker of gradient strips with a name on each: items [{name, bg}]
-function gradSelect(label, items, val, onch, help) {
-  const wrap = h('div', {className: 'pdd'});
-  const face = h('span', {className: 'g'});
-  const btn = h('button', {type: 'button'}, face);
-  btn.setAttribute('aria-haspopup', 'listbox');
-  btn.setAttribute('aria-expanded', 'false');
-  const show = v => { const q = items[v]; face.textContent = q ? q.name : '?'; face.style.background = q ? q.bg : ''; };
-  show(val);
-  let list = null;
-  const outside = e => { if (!wrap.contains(e.target)) close(); };
-  const close = () => {
-    if (!list) return;
-    list.remove(); list = null;
-    btn.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('pointerdown', outside, true);
-  };
-  const pick = v => { close(); btn.focus(); if (v != val) { val = v; show(v); onch(v); } };
-  btn.onclick = () => {
-    if (list) { close(); return; }
-    list = h('ul', {role: 'listbox'});
-    items.forEach((q, i) => {
-      const g = h('span', {className: 'g', textContent: q.name});
-      g.style.background = q.bg;
-      const li = h('li', {role: 'option', tabIndex: -1, className: i == val ? 'sel' : ''}, g);
-      li.setAttribute('aria-selected', i == val);
-      li.onclick = () => pick(i);
-      li.onkeydown = e => {
-        if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); pick(i); }
-        else if (e.key == 'ArrowDown') { e.preventDefault(); (li.nextSibling || li).focus(); }
-        else if (e.key == 'ArrowUp') { e.preventDefault(); (li.previousSibling || li).focus(); }
-        else if (e.key == 'Escape' || e.key == 'Tab') { close(); btn.focus(); }
-      };
-      list.append(li);
-    });
-    wrap.append(list);
-    btn.setAttribute('aria-expanded', 'true');
-    document.addEventListener('pointerdown', outside, true);
-    const cur = list.children[val] || list.firstChild;
-    if (cur) { cur.focus(); cur.scrollIntoView({block: 'nearest'}); }
-  };
-  btn.onkeydown = e => { if ((e.key == 'ArrowDown' || e.key == 'ArrowUp') && !list) { e.preventDefault(); btn.click(); } };
-  wrap.append(btn);
-  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), wrap), help);
-}
-function field(label, input, help) { return tip(h('div', {className: 'row'}, h('label', {textContent: label}), input), help); }
-const button = (text, help, props = {}) => tip(h('button', Object.assign({textContent: text}, props)), help);
-const heading = (text, help) => tip(h('h2', {textContent: text}), help);
 
-// The settings from the board. When it can't be reached (restarting, network) this says so and
-// tries again every 2 s, instead of leaving the page stuck.
-const getJson = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ': ' + r.status); return r.json(); };
-let loading = null;  // one load at a time: a second ask waits for the one under way
-function load() { return loading || (loading = loadOnce().finally(() => { loading = null; })); }
-async function loadOnce() {
-  for (;;) {
-    try {
-      const st = await getJson('/api/state');
-      // The effects (names, ranges, help): cached by the browser under the table's fingerprint
-      st.effects = await getJson('/api/effects?v=' + encodeURIComponent(st.effectsVersion || st.build));
-      N = await getJson('/api/net');
-      S = st;
-      draw();
-      return;
-    } catch (e) {
-      const el = S ? document.getElementById('status') : document.getElementById('app');
-      if (el) el.textContent = 'Can’t reach beamLED (' + e.message + '), trying again…';
-      await new Promise(res => setTimeout(res, 2000));
-    }
-  }
-}
-
-// The preset list changed on the board: take its state
-// A reply with the whole state: keep the effects (fetched once per build, not in the reply)
-const useState = st => { S = Object.assign(st, {effects: S.effects}); draw(); };
-const presetList = o => post('/api/presets', o).then(useState);
 
 // Palette lock: every preset plays one palette (live only, not saved)
 function lockRow() {
@@ -358,146 +289,7 @@ function draw() {
   app.lastChild.dataset.nofold = '';  // the controls under the preview: not part of its section
 
 
-  app.append(heading('Presets', H.presets));
-  const g = h('div', {className: 'presets'});
-  S.presets.forEach((q, i) => {
-    const b = button((i + 1) + '  ' + q.name + (q.changed ? ' •' : ''), q.name + ': ' + S.effects[q.effect].name + (q.changed ? ', unsaved changes' : '') + '.',
-      {className: (i == S.current ? 'on' : '') + (q.auto === false ? ' out' : '')});
-    b.onclick = () => switchPreset(i);
-    g.append(b);
-  });
-  const add = button('+ Add', H.add, {className: 'add'});
-  add.onclick = () => presetList({add: S.current});
-  if (S.presets.length >= S.maxPresets) off(add, 'all ' + S.maxPresets + ' presets used.');
-  g.append(add);
-  app.append(g);
-  app.append(autoRow());
-
-  app.append(heading('Preset ' + (S.current + 1), H.presets));
-  const card = h('div', {className: 'card'});
-  const nm = h('input', {type: 'text', value: p.name, maxLength: 19});
-  nm.onchange = () => {
-    if (p.savedName == null && nm.value != p.name && !p.fresh) p.savedName = p.name;
-    if (nm.value == p.savedName) delete p.savedName;
-    p.name = nm.value; post('/api/preset', {index: S.current, name: nm.value}); draw();
-  };
-  card.append(field('Name', nm, H.name));
-  const earlier = button('◀ Earlier', H.earlier);
-  earlier.onclick = () => presetList({move: S.current, to: S.current - 1});
-  if (S.current == 0) off(earlier, 'already first.');
-  const later = button('Later ▶', H.later);
-  later.onclick = () => presetList({move: S.current, to: S.current + 1});
-  if (S.current == S.presets.length - 1) off(later, 'already last.');
-  const del = button('Delete', H.del);
-  if (S.presets.length <= 1) off(del, 'the only preset.');
-  let armed = null;
-  del.onclick = () => {
-    if (armed) { clearTimeout(armed); presetList({delete: S.current}); return; }
-    del.textContent = 'Really delete?'; del.className = 'warn';
-    armed = setTimeout(() => { armed = null; del.textContent = 'Delete'; del.className = ''; }, 3000);
-  };
-  card.append(h('div', {className: 'btns'}, earlier, later, del));
-  const inAuto = h('input', {type: 'checkbox', checked: p.auto !== false});
-  inAuto.onchange = () => { p.auto = inAuto.checked; post('/api/preset', {index: S.current, auto: inAuto.checked}); draw(); };
-  card.append(field('In Auto', inAuto, H.inAuto));
-  card.append(select('Effect', S.effects.map(e => e.name), p.effect, v =>
-    post('/api/preset', {index: S.current, effect: v}).then(np => { S.presets[S.current] = np; draw(); }),
-    ef.name + ': ' + ef.help + ' ' + H.effect));
-  {  // what the music picks this effect for
-    const C = [[1, 'calm', 'breakdowns, vocals without kick'], [2, 'flowing', 'bass breaks, grooves with vocals'],
-               [4, 'beat', 'grooves and full sections'], [8, 'build', 'builds into a drop'], [16, 'hit', 'drops and stops']];
-    const ch = C.filter(c => (ef.character || 0) & c[0]);
-    if (ch.length) card.append(tip(h('div', {className: 'charline', textContent: '\u266a ' + ch.map(c => c[1]).join(', ') +
-      ': with Pick looks, the music plays it for ' + ch.map(c => c[2]).join('; ')}), H.character));
-  }
-  const locked = S.paletteLock >= 0 && S.palettes[S.paletteLock];
-  card.append(paletteSelect('Palette', p.palette, v => {
-    p.palette = v; post('/api/preset', {index: S.current, palette: v}); }, H.palette +
-    (locked ? ' Now the Palette lock (top) plays ' + locked.name + ' instead; this choice is kept and plays again when the lock is off.' : '')));
-  const mirX = h('input', {type: 'checkbox', checked: !!p.mirrorX});
-  mirX.onchange = () => { p.mirrorX = mirX.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirrorX: mirX.checked}); };
-  card.append(field('Mirror X', mirX, H.mirrorX));
-  const mir = h('input', {type: 'checkbox', checked: !!p.mirror});
-  mir.onchange = () => { p.mirror = mir.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirror: mir.checked}); };
-  card.append(field('Mirror Y', mir, H.mirror));
-  // Timing: tempo and beat come from Ableton Link (or the board's own clock when it is disabled).
-  // In beats, the effect's cycle (a band, a revolution, ...) takes 1, 2, 4 ... 64 beats and the
-  // speed slider is replaced by that choice.
-  // Beats is always in the list; for an effect with no cycle it can't be picked, and says why
-  const modes = ef.steps ? ['Frequency', 'Frequency, follow tempo', 'Beats'] : ['Time', 'Time, follow tempo', 'Beats'];
-  const timing = ef.cycle ? p.timing : Math.min(p.timing, 1);
-  const inBeats = timing == 2;
-  const noCycle = ef.name + ' has no cycle to fit to the beat.';
-  const tRow = select('Timing', modes, timing, v => {
-    p.timing = v; post('/api/preset', {index: S.current, timing: v}); draw(); }, H.timing + (ef.cycle ? '' : ' No Beats: ' + noCycle));
-  if (!ef.cycle) tRow.querySelector('option[value="2"]').disabled = true;
-  card.append(tRow);
-  const beats = [1, 2, 4, 8, 16, 32, 64].map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
-  const bRow = select('Beats per ' + (ef.cycle || 'cycle'), beats, p.beatsExp, v => {
-    p.beatsExp = v; post('/api/preset', {index: S.current, beatsExp: v}); }, H.beats + (ef.cycle ? ' Here a cycle is one ' + ef.cycle + '.' : ''));
-  const rev = h('input', {type: 'checkbox', checked: p.reverse});
-  rev.onchange = () => { p.reverse = rev.checked; post('/api/preset', {index: S.current, reverse: rev.checked}); };
-  const rRow = field('Reverse', rev, H.reverse);
-  if (!inBeats) for (const r of [bRow, rRow]) off(r, ef.cycle ? 'Timing is not Beats.' : noCycle);
-  card.append(bRow, rRow);
-  if (ef.steps) card.appendChild(stepGrid(p, !inBeats));
-  const motions = p.motions || [];
-  const rows = [], moved = j => motions.some(mo => mo.target == j + 1);
-  ef.params.forEach((d, j) => {
-    const by = motions.findIndex(mo => mo.target == j + 1);
-    const row = slider(d.name, d.min, d.max, d.step, p.params[j],
-      v => v.toFixed(decimals(d.step)),
-      v => { p.params[j] = v; paramDeps(); markChanged(S.current); liveSend('/beamled/slider' + (j + 1), (v - d.min) / (d.max - d.min), () => post('/api/preset', {index: S.current, params: p.params})); },
-      d.help + ' (' + d.min + ' to ' + d.max + ', default ' + d.def + ')' +
-        (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j);
-    if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
-    else if (inBeats && j == ef.speedParam) off(row, 'Timing is Beats: Beats per ' + ef.cycle + ' sets the speed.');
-    musicMarks(row, p.effect, j, d);
-    rows[j] = row;
-    card.append(row);
-  });
-  // Sliders that only count for one setting of a switch slider (Radial): greyed while it is the
-  // other way. A switch moved by a motion can be either, so nothing is greyed then.
-  const rad = ef.params.findIndex(d => d.name == 'Radial'), arm = ef.params.findIndex(d => d.name == 'Arms');
-  paramDeps = () => {
-    ef.params.forEach((d, j) => {
-      if (moved(j)) return;  // greyed for its motion already
-      let why = null, rule = false;
-      if (rad >= 0 && (/^Centre [XY]$/.test(d.name) || /^Angle/.test(d.name))) {  // Gradient
-        rule = true;
-        const radial = p.params[rad] >= 0.5;
-        if (!moved(rad) && !radial && d.name.startsWith('Centre')) why = 'Radial is off.';
-        if (!moved(rad) && radial && d.name.startsWith('Angle')) why = 'Radial is on.';
-      }
-      if (arm >= 0 && (d.name == 'Weave' || d.name.startsWith('Turn'))) {  // Fibres
-        rule = true;
-        if (!moved(arm) && p.params[arm] < 0.5) why = 'Arms is 0.';
-      }
-      if (!rule) return;
-      if (why) off(rows[j], why); else on(rows[j]);
-    });
-  };
-  paramDeps();
-  card.append(slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
-    v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse'));
-  motions.forEach((mo, m) => card.append(motionEditor(p, ef, mo, m)));
-  const reset = button('Reset parameters', H.reset);
-  reset.onclick = () => { p.params = ef.params.map(d => d.def); p.changed = true; post('/api/preset', {index: S.current, params: p.params}); draw(); };
-  const asNew = p.savedName != null;
-  const save = button(asNew ? 'Save as new •' : p.changed ? 'Save •' : 'Saved', asNew ? H.saveAsNew : H.save,
-    {className: p.changed || asNew ? 'on' : ''});
-  if (!p.changed && !asNew) off(save, 'no changes.');
-  save.onclick = () => post('/api/preset', {index: S.current, save: true}).then(np => {
-    if (np.savedAs != null) { S.current = np.savedAs; load(); return; }  // a new preset: the list changed
-    S.presets[S.current] = np; draw();
-  });
-  saveBtn = save;
-  const revert = button('Revert', H.revert);
-  if (!p.changed) off(revert, 'no changes.');
-  revertBtn = revert;
-  revert.onclick = () => post('/api/preset', {index: S.current, revert: true}).then(np => { S.presets[S.current] = np; draw(); });
-  card.append(h('div', {className: 'btns'}, save, revert, reset));
-  app.append(card);
+  app.append(...presetsSection(), ...presetCard());
 
   app.append(heading('Palettes', H.palettes));
   const pc = h('div', {className: 'card'});
@@ -554,288 +346,8 @@ function draw() {
   previewSync();
 }
 
-// Each section folds under its heading; this browser remembers which (a convenience: the page
-// works the same without storage). The key is the heading without numbers ("Preset 3" -> "Preset").
-const FOLD_KEY = 'beamled.folded';
-let folded = {};
-try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { folded = {}; }
-function applyFolds(app) {
-  let key = null, head = null;
-  for (const el of [...app.children]) {
-    if (el.dataset.nofold != null) { key = null; head = null; continue; }  // ends the section above it
-    if (el.tagName == 'H2') {
-      head = el;
-      key = el.textContent.replace(/[0-9]+/g, '').trim();
-      el.classList.toggle('folded', !!folded[key]);
-      el.setAttribute('role', 'button');
-      el.tabIndex = 0;
-      el.setAttribute('aria-expanded', folded[key] ? 'false' : 'true');
-      const k = key;
-      const toggle = () => {
-        folded[k] = !folded[k];
-        if (!folded[k]) delete folded[k];
-        try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) {}
-        applyFolds(app);
-        previewSync();
-      };
-      el.onclick = toggle;
-      el.onkeydown = e => { if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); toggle(); } };
-    } else if (key) {
-      el.hidden = !!folded[key];
-    }
-  }
-}
 
-// ---- Motions: the same shapes as the board (store.cpp, motionShape)
-const SHAPES = ['Sine', 'Linear', 'Ease in-out', 'Hold at ends', 'Overshoot', 'Bounce', 'Random slide', 'Min max', 'Random jump', 'Sawtooth'];
-// Random's value for half-cycle n of motion m: the board's hash (store.cpp, randomAt)
-function randomAt(n, m) {
-  let x = (Math.imul(n >>> 0, 2654435761) + Math.imul(m, 40503) + 12345) >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x7feb352d) >>> 0;
-  x = Math.imul(x ^ (x >>> 15), 0x846ca68b) >>> 0;
-  x = (x ^ (x >>> 16)) >>> 0;
-  return (x >>> 8) / 16777216;
-}
-function motionShape(s, ph, cycle = 0, m = 0) {
-  ph -= Math.floor(ph);
-  const easeIO = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  if (s == 7) return ph < 0.5 ? 0 : 1;
-  if (s == 9) return ph;  // Sawtooth: From to To, then straight back
-  if (s == 8) return randomAt((cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, m);
-  if (s == 6) {
-    const n = (cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, u = ph < 0.5 ? ph * 2 : ph * 2 - 1;
-    const a = randomAt((n - 1) >>> 0, m), b = randomAt(n, m);
-    return a + (b - a) * easeIO(u);
-  }
-  const bounceOut = t => { const n = 7.5625, d = 2.75;
-    if (t < 1 / d) return n * t * t;
-    if (t < 2 / d) { t -= 1.5 / d; return n * t * t + 0.75; }
-    if (t < 2.5 / d) { t -= 2.25 / d; return n * t * t + 0.9375; }
-    t -= 2.625 / d; return n * t * t + 0.984375; };
-  const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  if (s == 0) return 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);
-  if (s == 5) return ph < 0.5 ? bounceOut(2 * ph) : 1 - bounceOut(2 * ph - 1);
-  const x = ph < 0.5 ? 2 * ph : 2 - 2 * ph;
-  if (s == 1) return x;
-  if (s == 2) return ease(x);
-  if (s == 3) return ease(Math.min(1, Math.max(0, (x - 0.15) / 0.7)));
-  const c = 1.70158 * 1.525;
-  return x < 0.5 ? (4 * x * x * ((c + 1) * 2 * x - c)) / 2 : ((2 * x - 2) * (2 * x - 2) * ((c + 1) * (2 * x - 2) + c) + 2) / 2;
-}
-// One there-and-back as a drawing: left = start, top = To, bottom = From
-function curve(mo) {
-  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 200 44'); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('curve');
-  let d = '';
-  // Random slide and Random jump: three cycles, to show them wander; Sawtooth: two, to show the jump back
-  const span = mo.shape == 6 || mo.shape == 8 ? 3 : (mo.shape == 9 ? 2 : 1);
-  for (let k = 0; k <= 200; k++) { const x = k / 200 * span + mo.phase; const y = motionShape(mo.shape, x, Math.floor(x), 0); d += (k ? 'L' : 'M') + k + ' ' + (36 - y * 28).toFixed(1); }
-  for (const y of [8, 36]) { const l = document.createElementNS(ns, 'line'); l.setAttribute('x1', 0); l.setAttribute('x2', 200); l.setAttribute('y1', y); l.setAttribute('y2', y); svg.append(l); }
-  const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path);
-  return svg;
-}
-// What the music does to a slider (its role): a badge under its name, and two bookmarks on its
-// track for the range the music may move it in (at the ends: no limit). Per effect, every preset.
-const ROLE_TEXT = {
-  s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
-  c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
-  k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
-  b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
-  z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
-  n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
-  o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
-  d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
-  p: ['events', 'Position: a new spot on each event.'],
-};
-function musicMarks(row, e, j, d) {
-  const role = ROLE_TEXT[d.role];
-  if (!role) return;
-  const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
-  if (!label || !r) return;
-  label.append(h('span', {className: 'mus', textContent: '\u266a ' + role[0], title: 'The music moves it. ' + role[1] +
-    ' The two marks under the slider limit how far (drag them in).'}));
-  const all = S.musicLimits || (S.musicLimits = []), lim = all[e] || (all[e] = []);
-  const pr = lim[j] || [null, null];
-  const wrap = h('div', {className: 'lim'});
-  r.replaceWith(wrap);
-  wrap.append(r);
-  const frac = v => (v - d.min) / (d.max - d.min);
-  const mk = k => {
-    const m = h('span', {className: 'mk', textContent: '\u25b2'});
-    const place = () => {
-      const v = pr[k] != null ? pr[k] : (k ? d.max : d.min);
-      m.style.left = (frac(v) * 100) + '%';
-      m.className = pr[k] != null ? 'mk set' : 'mk';
-      m.title = (k ? 'Music max: ' : 'Music min: ') + (pr[k] != null ? (+pr[k]).toFixed(decimals(d.step)) : 'none') + ' (drag; to the end for none)';
-    };
-    m.onpointerdown = ev => {
-      m.setPointerCapture(ev.pointerId);
-      const move = e2 => {
-        const b = wrap.getBoundingClientRect();
-        let f = Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width));
-        let v = d.min + f * (d.max - d.min);
-        v = Math.round(v / d.step) * d.step;
-        if (k == 0 && pr[1] != null) v = Math.min(v, pr[1]);
-        if (k == 1 && pr[0] != null) v = Math.max(v, pr[0]);
-        const atEnd = k ? v >= d.max - d.step / 2 : v <= d.min + d.step / 2;
-        pr[k] = atEnd ? null : v;
-        place();
-      };
-      const up = () => {
-        m.onpointermove = m.onpointerup = null;
-        lim[j] = pr;
-        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
-      };
-      m.onpointermove = move; m.onpointerup = up;
-      ev.preventDefault();
-    };
-    place();
-    return m;
-  };
-  wrap.append(mk(0), mk(1));
-}
 
-// Music limits for this effect: per slider, the range the music may move it in (empty = no limit)
-const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)'];
-function musicLimitsEditor(e, ef) {
-  const all = S.musicLimits || [], lim = all[e] || [];
-  const box = h('div', {className: 'motion'});
-  box.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Music limits'}),
-    h('span', {className: 'hint', textContent: 'for ' + ef.name + ', every preset with it; empty = none'})), H.musicLimits));
-  ef.params.forEach((d, j) => {
-    const pr = lim[j] || [null, null];
-    const mk = (k, ph) => {
-      const i = h('input', {type: 'number', min: d.min, max: d.max, step: d.step, placeholder: ph, value: pr[k] != null ? pr[k] : '', style: 'width: 6em'});
-      i.onchange = () => {
-        const v = i.value.trim() === '' ? null : +i.value;
-        pr[k] = v; lim[j] = pr; all[e] = lim; S.musicLimits = all;
-        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
-      };
-      return i;
-    };
-    box.append(tip(h('div', {className: 'row'}, h('label', {textContent: d.name}), mk(0, 'min ' + d.min), mk(1, 'max ' + d.max)), H.musicLimits));
-  });
-  return box;
-}
-function motionEditor(p, ef, mo, m) {
-  const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
-  const box = h('div', {className: 'motion'});
-  box.append(select('Animation ' + (m + 1), ['Off'].concat(ef.params.map(d => d.name)), mo.target, v => {
-    mo.target = v;
-    if (v) { const d = ef.params[v - 1]; mo.from = d.min; mo.to = d.max; }
-    send({target: v, from: mo.from, to: mo.to}); draw();
-  }, H.motion));
-  // A motion that is Off shows only its selector: picking a slider is what brings its settings
-  if (!mo.target || mo.target > ef.params.length) return box;
-  const d = ef.params[mo.target - 1], fmt = v => v.toFixed(decimals(d.step));
-  const pic = h('div');
-  const repaint = () => pic.replaceChildren(curve(mo));
-  box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
-  const byMusic = mo.music != null && mo.music >= 0;
-  box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
-    if (v == 2) { mo.music = 0; send({music: 0}); }
-    else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
-    draw(); }, H.periodIn));
-  const srcRow = select('Music source', MUSIC_SOURCES, byMusic ? mo.music : 0, v => { mo.music = v; send({music: v}); }, H.musicSource);
-  if (!byMusic) off(srcRow, 'Period in is not Music.');
-  box.append(srcRow);
-  const secRow = slider('Period (s)', 0.5, 120, 0.5, mo.seconds, v => v.toFixed(1), v => { mo.seconds = v; throttle('ms' + m, () => send({seconds: v})); }, H.periodSec);
-  const beats = [1, 2, 4, 8, 16, 32, 64].map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
-  const beatRow = select('Period (beats)', beats, mo.beatsExp, v => { mo.beatsExp = v; send({beatsExp: v}); }, H.periodBeats);
-  if (byMusic) { off(secRow, 'Period in is Music.'); off(beatRow, 'Period in is Music.'); }
-  else off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
-  box.append(secRow, beatRow);
-  box.append(slider('From', d.min, d.max, d.step, mo.from, fmt, v => { mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from));
-  box.append(slider('To', d.min, d.max, d.step, mo.to, fmt, v => { mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to));
-  box.append(slider('Phase', 0, 1, 0.01, mo.phase, v => v.toFixed(2), v => { mo.phase = v; repaint(); throttle('mp' + m, () => send({phase: v})); }, H.phase));
-  repaint();
-  box.append(tip(pic, H.shape));
-  return box;
-}
-// The moved sliders follow their motions on screen: the board pushes each motion's phase and rate
-// once a second with the status, and the page carries it on between pushes
-let motionClock = {t: 0, m: []};
-function animateMotions() {
-  requestAnimationFrame(animateMotions);
-  const p = S && S.presets[S.current];
-  if (!p || !p.motions) return;
-  const ef = S.effects[p.effect];
-  p.motions.forEach((mo, m) => {
-    if (!mo.target || mo.target > ef.params.length) return;
-    const s = sliders['p' + (mo.target - 1)], clock = motionClock.m[m];
-    if (!s || !clock) return;
-    const d = ef.params[mo.target - 1];
-    if (mo.music != null && mo.music >= 0) {  // by the music: where its source has it now
-      const d = ef.params[mo.target - 1];
-      const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * clock[0]));
-      s.r.value = v; s.o.textContent = s.fmt(v) + ' \u266a'; return;
-    }
-    const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on
-    const cycle = (clock[2] || 0) + Math.floor(t);
-    let v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * motionShape(mo.shape, t, cycle, m)));
-    if (d.step >= 1) v = Math.round(v);
-    s.r.value = v; s.o.textContent = s.fmt(v);
-  });
-  // The sliders the music moves (speed, contrast, background) show where it has them, marked ♪;
-  // once it lets go they go back to the preset's own value
-  const M = S.music || {};
-  const drive = M.drive && M.effect == p.effect ? M.drive : [];
-  const animated = new Set(p.motions.filter(mo => mo.target && mo.target <= ef.params.length).map(mo => mo.target - 1));
-  ef.params.forEach((d, j) => {
-    const s = sliders['p' + j];
-    if (!s || animated.has(j)) return;
-    const v = drive[j];
-    if (v != null) {
-      if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
-      s.r.value = v; s.driven = true;
-      // The note says what moved it: the channel, its value, and the change from the preset's own
-      const base = p.params[j], pct = Math.round((M.intensity || 0) * 100);
-      const letter = (M.roles || '')[j];
-      const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background', z: 'size', n: 'count',
-                    o: 'colour', d: 'direction', p: 'position'}[letter] || 'slider';
-      const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base)
-        : s.fmt(v) + ' instead of the preset’s ' + s.fmt(base);
-      const why = 'zno'.includes(letter) ? 'the section (' + (M.section || '?') + ', music block channel 11) sets the ' + role
-        : 'dp'.includes(letter) ? 'the last event (number ' + M.events + ', music block channel 15) sets the ' + role
-        : 'intensity ' + pct + '% (music block channel 12)' + ('sck'.includes(letter) ? ' and a build' : '') + ' moves the ' + role;
-      const tipText = 'Music: ' + why + ': ' + how;
-      if (!s.note) { s.note = h('span', {className: 'note', textContent: ' ♪'}); }
-      s.note.title = tipText;
-      s.o.textContent = s.fmt(v); s.o.append(s.note);
-    } else if (s.driven) {
-      s.driven = false; s.r.value = p.params[j]; s.o.textContent = s.fmt(p.params[j]);
-    }
-  });
-}
-requestAnimationFrame(animateMotions);
-
-// Where each colour sits, 0..1: the palette's own, or evenly spaced
-const evenStops = n => Array.from({length: n}, (_, j) => n > 1 ? j / (n - 1) : 0);
-const isEven = s => s.every((v, j) => Math.abs(v - (s.length > 1 ? j / (s.length - 1) : 0)) < 1e-3);
-function autoRow() {
-  const A = S.auto || {};
-  const send = o => { Object.assign(A, o); post('/api/auto', o); };
-  const onb = button(A.enabled ? 'Auto on' : 'Auto off', H.auto, {className: A.enabled ? 'on' : ''});
-  onb.onclick = () => { send({enabled: !A.enabled}); draw(); };
-  const mode = tip(h('select'), H.autoEvery);
-  ['Every … seconds', 'Every … bars'].forEach((l, k) => mode.append(h('option', {value: k, textContent: l, selected: (A.inBars ? 1 : 0) == k})));
-  mode.onchange = () => { send({inBars: mode.value == 1}); draw(); };
-  // Seconds and bars both stay on the page; the one not in use is greyed
-  const bars = h('select');
-  [1, 2, 4, 8, 16, 32, 64].forEach((b, k) => bars.append(h('option', {value: k, textContent: b + ' bar' + (b > 1 ? 's' : ''), selected: A.barsExp == k})));
-  bars.onchange = () => send({barsExp: +bars.value});
-  const secs = h('input', {type: 'number', min: 2, max: 3600, step: 1, value: A.seconds});
-  secs.onchange = () => send({seconds: Math.max(2, Math.min(3600, +secs.value || 60))});
-  const secsBox = tip(h('span', {}, secs, ' s'), H.autoEvery), barsBox = tip(h('span', {}, bars), H.autoEvery);
-  off(A.inBars ? secsBox : barsBox, 'Auto counts in ' + (A.inBars ? 'bars.' : 'seconds.'));
-  const amount = h('span', {}, secsBox, ' ', barsBox);
-  const order = tip(h('select'), H.autoOrder);
-  ['In order', 'Shuffle'].forEach((l, k) => order.append(h('option', {value: k, textContent: l, selected: (A.shuffle ? 1 : 0) == k})));
-  order.onchange = () => send({shuffle: order.value == 1});
-  const fade = slider('Switch fade (beats)', 0, 4, 0.25, A.fade != null ? A.fade : 3, v => v ? v.toFixed(2) : 'cut',
-    v => { A.fade = v; throttle('fade', () => post('/api/auto', {fade: v})); }, H.switchFade);
-  return h('div', {}, h('div', {className: 'auto'}, onb, mode, amount, order, h('span', {className: 'hint', id: 'autoLeft'})), fade);
-}
 
 function paletteEditor(q, i) {
   if (!q.stops || q.stops.length != q.colors.length) q.stops = evenStops(q.colors.length);
@@ -1235,25 +747,6 @@ function showStatus() {
 // change of a value as OSC (whoever made it: MIMa, the button, another browser), and as text
 // its status once a second, a change counter for what OSC doesn't carry (names, the preset
 // list, layout: the page reloads).
-let held = false, redrawDue = false, reloadDue = false;
-// While a slider is dragged or a text field has the cursor, redraws wait
-addEventListener('pointerdown', () => { held = true; }, true);
-addEventListener('pointerup', () => { held = false; setTimeout(settle, 0); }, true);
-addEventListener('focusout', () => setTimeout(settle, 0), true);
-const editing = () => held || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) &&
-  document.activeElement.type != 'range' && document.activeElement.type != 'checkbox');
-function settle() {
-  if (editing()) return;
-  if (reloadDue) { reloadDue = false; redrawDue = false; load(); }
-  else if (redrawDue) { redrawDue = false; draw(); }
-}
-const redraw = () => { redrawDue = true; settle(); };
-function moveSlider(key, v) {
-  const s = sliders[key];
-  if (!s) return redraw();
-  if (held && document.activeElement == s.r) return;  // being dragged here
-  s.r.value = v; s.o.textContent = s.fmt(v);
-}
 // A parameter's OSC name, as the board makes it: lower case up to any "(unit)", spaces as _
 const slug = n => n.split('(')[0].toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/ +/g, '_');
 
@@ -1324,7 +817,6 @@ function stepGrid(p, firstOnly) {
   clear.onclick = () => { p.steps = [0, 0, 0, 0]; post('/api/preset', {index: S.current, steps: p.steps}); draw(); };
   return h('div', {}, tip(grid, H.steps), h('div', {className: 'row'}, h('label'), clear));
 }
-let paramDeps = () => {};  // the playing preset's slider dependencies (greying), set by its card
 function oscValue(addr, v) {
   const a = addr.split('/');
   if (a[1] != 'beamled' || !S) return;
@@ -1362,24 +854,6 @@ function oscValue(addr, v) {
     return;
   }
 }
-const reload = () => { reloadDue = true; settle(); };
-
-// One page at a time. This page's id lasts as long as the page, so reconnecting (after a board
-// restart, say) isn't "another page". When another page has beamLED, this one asks before taking
-// over; a page that loses it to another shows the same question and lets go of its connection.
-const pageId = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
-let sock = null, away = false;
-function elsewhere(text) {
-  away = true;
-  hideTip();
-  document.getElementById('elsewhere-text').textContent = text;
-  document.getElementById('elsewhere').style.display = 'flex';
-}
-document.getElementById('elsewhere-go').onclick = () => {
-  document.getElementById('elsewhere').style.display = 'none';
-  away = false;
-  load().then(() => live(true));
-};
 
 // ---- Live preview: frames from the board while the Preview section is open and the tab shows
 let pvOn = false, pvOff = null, pvDots = null, pvDotImg = null;
@@ -1533,44 +1007,4 @@ function drawBare(u8, nx, ny, cv, ry, y0, M, scale, W, H, dpr, per) {
   c.globalCompositeOperation = 'source-over';
 }
 
-function live(take = false) {
-  const ws = sock = new WebSocket('ws://' + location.host + '/');
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({COMMAND: 'PAGE', ID: pageId, TAKE: take}));
-  ws.onmessage = e => {
-    if (typeof e.data != 'string') {
-      const u8 = new Uint8Array(e.data);
-      if (u8[0] == 66 && u8[1] == 76 && u8[2] == 80 && u8[3] == 53) { const f = unpack565(e.data); return f && drawPreview(f); }  // "BLP5"
-      for (const [addr, v] of oscMessages(e.data)) oscValue(addr, v);
-      return;
-    }
-    const m = JSON.parse(e.data);
-    if (m.COMMAND == 'BUSY') {
-      elsewhere('beamLED is open in another window or on another device. Continue to use it here?');
-      ws.close();
-    } else if (m.COMMAND == 'TAKEN') {
-      elsewhere('beamLED is now open in another window or on another device. Continue to use it here?');
-      ws.close();
-    } else if (m.COMMAND == 'STATUS') {
-      if (!ws.accepted) { ws.accepted = true; ws.send(JSON.stringify({COMMAND: 'LISTEN', DATA: '/'})); pvOn = false; previewSync(); }
-      const st = m.DATA;
-      if (!S) return;
-      if (st.rev != S.rev || st.presetCount != S.presets.length) { S.rev = st.rev; reload(); }
-      let changed = st.current != S.current || st.on != S.on;
-      // Unsaved edits per preset (one bit each): the • marks and the Save button follow
-      S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
-      motionClock = {t: performance.now(), m: st.motion || []};
-      Object.assign(S, st);
-      if (changed) redraw(); else showStatus();
-    } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
-      reload();
-    }
-  };
-  // The board restarted or the network dropped: connect again (and reload, things may differ).
-  // Not when another page has it: this one waits for "Continue here".
-  ws.onclose = () => {
-    if (away || ws != sock) return;
-    setTimeout(() => { if (away) return; reloadDue = true; settle(); live(); }, 3000);
-  };
-}
 load().then(live);

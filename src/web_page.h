@@ -63,6 +63,9 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .pal .mid.set{background:var(--acc)}
 .pal .mid:hover,.pal .mid.drag{background:#fff}
 .pal .mid:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#elsewhere{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:#121212e8;padding:16px}
+#elsewhere .card{max-width:360px;text-align:center}
+#elsewhere p{margin:6px 0 14px}
 /* beamLED's own styles (after web/common.css) */
 :root{--bg:#121212;--card:#1c1c1c;--line:#333;--fg:#ddd;--dim:#888;--acc:#e0a020;--warn:#d04040}
 h2::before{content:'▾';display:inline-block;width:1.2em;transition:transform .15s}
@@ -115,9 +118,6 @@ select,input[type=text],input[type=password],input[type=number]{flex:1;min-width
 .seq .st.on{background:var(--acc)}
 .na .st,.seq .st.na{pointer-events:none}
 
-#elsewhere{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:#121212e8;padding:16px}
-#elsewhere .card{max-width:360px;text-align:center}
-#elsewhere p{margin:6px 0 14px}
 #tip{position:fixed;z-index:9;display:none;bottom:0;box-sizing:border-box;max-height:40vh;overflow:auto;background:#2b2b2b;color:#eee;border-top:2px solid var(--acc);border-radius:10px 10px 0 0;box-shadow:0 -4px 18px #000a;padding:10px 16px calc(10px + env(safe-area-inset-bottom));font-size:14px;line-height:1.45;pointer-events:none}
 </style></head><body><main id="app">Loading...</main><div id="tip"></div>
 <div id="elsewhere"><div class="card"><p id="elsewhere-text"></p><button class="on" id="elsewhere-go">Continue here</button></div></div>
@@ -188,8 +188,11 @@ document.addEventListener('contextmenu', e => {
   if (t && touch) { e.preventDefault(); showTip(t); }
 });
 addEventListener('scroll', () => { if (!touch) hideTip(); }, true);
-// beamLED's own page script (after web/common.js)
-let S, N;
+
+// ==== The page's state and requests (S: the state from /api/state plus S.effects from /api/effects,
+// the list of effects or programs; each box's web/box.js defines BOX, H and draw())
+let S;
+let paramDeps = () => {};  // the playing preset's slider dependencies (greying), set by its card
 let saveBtn = null, revertBtn = null;  // the playing preset's Save and Revert: lit by any edit
 // Clicking a preset plays it at once; unsaved changes stay with the one left (marked) until Save or Revert
 function switchPreset(i) { S.current = i; S.on = true; post('/api/set', {current: i}); draw(); }
@@ -201,33 +204,12 @@ function markChanged(i) {
 }
 const post = (u, o) => {
   if (u == '/api/preset' && !o.save && !o.revert && o.auto == null) markChanged(o.index);  // In Auto isn't a preset edit
-  return fetch(u, {method: 'POST', body: JSON.stringify(o)}).then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }));
+  // A box that counts its changes (rev) says so in its answers: the page knows its own change
+  // and doesn't reload for it
+  return fetch(u, {method: 'POST', body: JSON.stringify(o)}).then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(t); }))
+    .then(j => { if (j && j.rev != null && S && !(S.rev >= j.rev)) S.rev = j.rev; return j; });
 };
 
-// Sliders go to the board as OSC over the live connection: the latest value of each address
-// once per screen refresh, applied on the board's next frame. No HTTP request per move. Without
-// the live connection: the old way (an HTTP request at most every 120 ms). `persist`: also one
-// HTTP request half a second after the last move, so the setting is saved (brightness).
-const oscOut = {}, persistTimer = {};
-let oscQueued = false;
-function oscMessage(addr, v) {
-  const pad = n => (n + 4) & ~3, a = pad(addr.length), buf = new ArrayBuffer(a + 4 + 4), u8 = new Uint8Array(buf);
-  for (let k = 0; k < addr.length; k++) u8[k] = addr.charCodeAt(k);
-  u8[a] = 44; u8[a + 1] = 102;  // ",f"
-  new DataView(buf).setFloat32(a + 4, v);
-  return buf;
-}
-function flushOsc() {
-  oscQueued = false;
-  if (!sock || sock.readyState != 1) return;
-  for (const a in oscOut) { sock.send(oscMessage(a, oscOut[a])); delete oscOut[a]; }
-}
-function liveSend(addr, v, fallback, persist) {
-  if (!sock || sock.readyState != 1 || !sock.accepted) return throttle(addr, fallback);
-  oscOut[addr] = v;
-  if (!oscQueued) { oscQueued = true; requestAnimationFrame(flushOsc); }
-  if (persist) { clearTimeout(persistTimer[addr]); persistTimer[addr] = setTimeout(fallback, 500); }
-}
 // At most one request per key every 120 ms while a slider moves; the last value always goes out
 const pend = {};
 function throttle(k, fn) {
@@ -235,103 +217,6 @@ function throttle(k, fn) {
   fn(); pend[k] = true;
   setTimeout(() => { const f = pend[k]; delete pend[k]; if (typeof f == 'function') throttle(k, f); }, 120);
 }
-
-
-const H = {
-  on: 'Lights on or off, with a 1 s fade. Same as a long press of the button.',
-  brightness: 'Master brightness, after the gamma curve (50% looks half as bright). Saved.',
-  backup: 'Everything in one file: presets, palettes, Auto, Link, output, layout, network. Load it to set up this or another board.',
-  rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips. Then Apply.',
-  restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (hotspot and this page only).',
-  status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
-  auto: 'Presets change by themselves, every so many seconds or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
-  autoEvery: 'How often Auto changes preset: seconds, or bars on the beat grid.',
-  autoOrder: 'In order, or Shuffle (random, never the same twice in a row).',
-  inAuto: 'Auto plays this preset. Saved at once.',
-  presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). Up to 32. • = unsaved changes.',
-  play: 'Play this preset (with the Switch fade).',
-  switchFade: 'Changing preset: fade out, then in, over this many beats in all. 0: cut.',
-  add: 'New preset at the end: a copy of the one playing.',
-  name: 'Preset name, up to 19 characters.',
-  earlier: 'Move one place earlier.',
-  later: 'Move one place later.',
-  del: 'Delete: click twice within 3 s. The last preset stays.',
-  effect: 'Changing it resets the sliders to the new effect’s defaults.',
-  palette: 'Colours from the Palettes list. Editing a palette changes every preset using it.',
-  timing: 'Time: speeds in their own units. Follow tempo: the speed is set for 120 BPM and scales with the tempo. Beats: one cycle takes a whole number of beats, on the bar (effects with a cycle only).',
-  beats: 'Beats per cycle; 4 = one bar. A change eases onto the new grid.',
-  reverse: 'Runs the cycle backwards (Beats timing).',
-  sparkle: 'Twinkles over every preset, kept across preset changes. 0 = none, 1 = about 8% of the LEDs lit.',
-  sparkleBeat: 'When twinkles start: Free (any moment) or on the beat grid, every 4 beats down to 1/8 beat.',
-  mirror: 'Mirrors top to bottom.',
-  mirrorX: 'Mirrors left to right.',
-  sparkleBurst: 'Off: single twinkles. On: a batch flashes on each tick and fades before the next.',
-  paletteLock: 'Every preset plays this palette instead of its own. Not saved.',
-  preview: 'Live view of the LEDs, up to 15 frames/s, bars at their real spacing, first row on the left. No gamma. Sent only while open and on screen.',
-  previewPin: 'Pin (📌): keeps the preview at the top while you scroll. Kept in this browser.',
-  previewLook: 'On: bars as diffused strips. Off: bare LEDs with glare. Kept in this browser.',
-  steps: 'A set step flashes that third of every bar: Top, Center, Bottom. Beats: 32 steps, a 1/16 note each (8 beats per pattern). Frequency: only the first column, which thirds flash (at least one). Click or drag to set. Lighter boxes are beats.',
-  stepsClear: 'Clear all steps (Revert brings them back).',
-  effectBrightness: 'Dims the effect, not the Sparkle overlay. On Strobe: only the Background. Saved.',
-  sparkleBrightness: 'How strongly the twinkles cover the effect: 0 = not at all, 100% = fully. Saved.',
-  sparkleTime: 'Seconds a twinkle lasts (with Through the palette: one run through it). Same amount lit at any time.',
-  sparkleThrough: 'Each twinkle runs through the palette, first colour to last (black, black, red: dark, pops red, fades).',
-  sparkleStep: '0 = random colours. Above 0: each twinkle this far along the palette from the last. ~0.0005 drifts slowly, 0.01 already looks mixed, 0.5 alternates opposites. Fine on the left, coarse on the right.',
-  sparkleColour: 'White, the playing preset’s palette, or any palette. Twinkles replace what is under them: black gives dark twinkles.',
-  pulse: 'Brightness accent: full on each beat, dipping between, strongest on the bar. 0 = steady.',
-  reset: 'Sliders back to the effect’s defaults (not saved).',
-  save: 'Store this preset as it plays now. Unsaved changes play but are lost on a power cut.',
-  revert: 'Back to the saved preset.',
-  motion: 'Moves one slider between From and To by itself. The slider shows ↔. Up to three per preset.',
-  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn).',
-  periodIn: 'Seconds, or beats (on the beat grid, at From on the bar).',
-  periodBeats: 'Beats for one there-and-back (Sawtooth: one run); 4 = one bar.',
-  periodSec: 'Seconds for one there-and-back (Sawtooth: one run).',
-  from: 'One end, in the slider’s units.',
-  to: 'The other end. Below From runs the other way.',
-  phase: 'Where in its cycle: 0 = at From, 0.5 = at To. Offsets one motion from another.',
-  palettes: 'Shared palettes: each preset picks one. Looping effects wrap from the last colour to the first.',
-  palName: 'Palette name, up to 15 characters.',
-  palColour: 'Tap to change, drag along to move, drag off (or Delete) to remove.',
-  palMid: 'Where the blend is half-way. Double-click (or Home): straight blend. Arrow keys nudge.',
-  palScheme: 'The director\u2019s colour schemes this palette belongs to. While the music sends a scheme, a preset whose palette is not in it plays one that is (the same on every box).',
-  palStops: 'Click the bar to add a colour (up to 7). Drag markers to move them, off the bar to remove (2 stay).',
-  palAddPalette: 'New palette at the end: a copy of the last one. Up to 32.',
-  palDelete: 'Delete: click twice within 3 s. Its presets switch to the first palette.',
-  saveAsNew: 'Renamed: Save makes a new preset with this name; this one goes back to its saved state.',
-  target: 'Art-Net destination: the pixel controller, a visualiser PC, or a broadcast (x.x.x.255 or 255.255.255.255). Cable only.',
-  gamma: 'Brightness curve. 2.2 suits most LEDs; lower = brighter darks, higher = deeper darks.',
-  link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
-  music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
-  musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
-  musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
-  musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',
-  musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
-  musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
-  musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
-  character: 'With Pick looks on, the music chooses presets whose effect has the character the section asks for. The characters are set in the firmware.',
-  musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
-  musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
-  musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
-  bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
-  latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
-  osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
-  nx: 'LEDs per row.',
-  ny: 'Rows.',
-  len: 'Row length in metres.',
-  rowSpacing: 'Distance between rows in metres.',
-  measured: 'Use the uneven row positions built into the firmware (when the row count matches).',
-  rowUni: 'Start universe of each row. Over 170 LEDs a row continues into the next universe.',
-  fill: 'Number the rows one after another from this universe.',
-  apply: 'Apply and save. A new LED count restarts the board (click twice within 4 s).',
-  netName: 'Board name: <name>.local, hotspot and update name. After a restart.',
-  fallback: 'Automatic: used when no DHCP answers within 10 s. Fixed: always. Empty: 169.254.x.x.',
-  ipMode: 'Automatic: DHCP, else the IP below after 10 s. Fixed: always the IP below.',
-  netMask: 'Empty: from the address (/24 for 192.168.x).',
-  gateway: 'Router to other subnets. Empty: none.',
-  apPass: 'Config-mode hotspot password, 8+ characters. Empty: open. - removes a saved one.',
-  netSave: 'Save and restart (lights out for a few seconds).',
-};
 
 // Sliders by key, so a change pushed by the board moves them in place (no redraw)
 let sliders = {};
@@ -373,8 +258,10 @@ const palGrad = q => {
   });
   return 'linear-gradient(90deg,' + parts.join(',') + ')';
 };
+// The palette picker; a box may draw each palette its own way (BOX.palBg: LaserBoks, one round
+// as the laser plays it)
 function paletteSelect(label, val, onch, help) {
-  return gradSelect(label, S.palettes.map(q => ({name: q.name, bg: palGrad(q)})), val, onch, help);
+  return gradSelect(label, S.palettes.map(q => ({name: q.name, bg: BOX.palBg ? BOX.palBg(q) : palGrad(q)})), val, onch, help);
 }
 // A picker of gradient strips with a name on each: items [{name, bg}]
 function gradSelect(label, items, val, onch, help) {
@@ -436,13 +323,13 @@ async function loadOnce() {
       const st = await getJson('/api/state');
       // The effects (names, ranges, help): cached by the browser under the table's fingerprint
       st.effects = await getJson('/api/effects?v=' + encodeURIComponent(st.effectsVersion || st.build));
-      N = await getJson('/api/net');
+      if (BOX.loadExtra) await BOX.loadExtra(st);
       S = st;
       draw();
       return;
     } catch (e) {
-      const el = S ? document.getElementById('status') : document.getElementById('app');
-      if (el) el.textContent = 'Can’t reach beamLED (' + e.message + '), trying again…';
+      const el = document.getElementById('status') || document.getElementById('app');
+      if (el) el.textContent = 'Can’t reach ' + BOX.name + ' (' + e.message + '), trying again…';
       await new Promise(res => setTimeout(res, 2000));
     }
   }
@@ -453,102 +340,8 @@ async function loadOnce() {
 const useState = st => { S = Object.assign(st, {effects: S.effects}); draw(); };
 const presetList = o => post('/api/presets', o).then(useState);
 
-// Palette lock: every preset plays one palette (live only, not saved)
-function lockRow() {
-  const lock = S.paletteLock == null ? -1 : S.paletteLock;
-  const items = [{name: 'Each preset’s own', bg: 'linear-gradient(90deg,#3a3a3a,#5a5a5a)'}]
-    .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
-  return gradSelect('Palette lock', items, lock + 1, v => {
-    S.paletteLock = v - 1; post('/api/set', {paletteLock: v - 1}); draw(); }, H.paletteLock);
-}
-// The Sparkle overlay: one for all presets
-function sparkleRows(p, ef) {
-  const sk = S.sparkle || {amount: 0, beat: 0, burst: false, colour: 0, step: 0, through: false, time: 1.2};
-  S.sparkle = sk;
-  const send = o => post('/api/sparkle', o);
-  const rows = [slider('Sparkle overlay', 0, 1, 0.01, sk.amount, v => v.toFixed(2),
-    v => { sk.amount = v; liveSend('/beamled/sparkle', v, () => send({amount: v}), true); },
-    H.sparkle + (ef.sparkle ? '' : ' (The playing effect is Sparkle itself: no overlay on it.)'), 'sparkle')];
-  rows.push(slider('Sparkle brightness', 0, 255, 1, S.sparkleBrightness == null ? 255 : S.sparkleBrightness, v => Math.round(v / 2.55) + '%',
-    v => { S.sparkleBrightness = v; liveSend('/beamled/sparkle_brightness', v / 255, () => post('/api/set', {sparkleBrightness: v}), true); }, H.sparkleBrightness, 'sparkleBrightness'));
-  const timeRow = slider('Twinkle time (s)', 0.2, 5, 0.1, sk.time || 1.2, v => v.toFixed(1),
-    v => { sk.time = v; liveSend('/beamled/sparkle_time', v, () => send({time: v}), true); }, H.sparkleTime, 'sparkleTime');
-  if (sk.beat && sk.burst) off(timeRow, 'bursts last until the next tick.');
-  rows.push(timeRow);
-  // Listed slow to fast; the codes are the board's (1..4 = 1, 1/2, 1/4, 1/8 beat; 5 = 2, 6 = 4 beats)
-  const beatCodes = [0, 6, 5, 1, 2, 3, 4];
-  rows.push(select('Sparkle timing', ['Free', '4 beats (1 bar)', '2 beats', '1 beat', '1/2 beat', '1/4 beat', '1/8 beat'],
-    Math.max(0, beatCodes.indexOf(sk.beat || 0)), i => {
-      sk.beat = beatCodes[i]; send({beat: sk.beat}); draw(); }, H.sparkleBeat));
-  const burst = h('input', {type: 'checkbox', checked: !!sk.burst});
-  burst.onchange = () => { sk.burst = burst.checked; send({burst: burst.checked}); draw(); };
-  const bRow = field('Bursts', burst, H.sparkleBurst);
-  if (!sk.beat) off(bRow, 'needs a Sparkle timing other than Free.');
-  rows.push(bRow);
-  const own = S.palettes[S.paletteLock >= 0 ? S.paletteLock : p.palette] || S.palettes[0];
-  const items = [{name: 'White', bg: 'linear-gradient(90deg,#8a8a8a,#e0e0e0)'},
-                 {name: 'Preset’s palette (now ' + own.name + ')', bg: palGrad(own)}]
-    .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
-  rows.push(gradSelect('Sparkle colour', items, sk.colour || 0, v => { sk.colour = v; send({colour: v}); draw(); }, H.sparkleColour));
-  // On a cube curve: the left half gives the fine steps that matter (a hundred or more twinkles
-  // start every second), the right end still reaches 0.5 and 1. The value itself is the step.
-  const stepOf = q => { const v = q * q * q; return v < 0.01 ? Math.round(v / 0.00005) * 0.00005 : +v.toFixed(2); };
-  const showStep = v => !v ? 'random' : v < 0.01 ? v.toFixed(5).replace(/0+$/, '') : v.toFixed(2);
-  const stepRow = slider('Colour step', 0, 1, 0.005, Math.cbrt(sk.step || 0),
-    q => showStep(stepOf(q)),
-    q => { const v = stepOf(q); sk.step = v; liveSend('/beamled/sparkle_colour_step', v, () => send({step: v}), true); }, H.sparkleStep, 'sparkleStep');
-  const thr = h('input', {type: 'checkbox', checked: !!sk.through});
-  thr.onchange = () => { sk.through = thr.checked; send({through: thr.checked}); draw(); };
-  const thrRow = field('Through the palette', thr, H.sparkleThrough);
-  if (!sk.colour) off(thrRow, 'Sparkle colour is White.');
-  rows.push(thrRow);
-  if (!sk.colour) off(stepRow, 'Sparkle colour is White.');
-  else if (sk.through) off(stepRow, 'Through the palette is on.');
-  rows.push(stepRow);
-  return rows;
-}
-function draw() {
-  hideTip();
-  sliders = {};
-  const app = document.getElementById('app');
-  app.replaceChildren();
-  const p = S.presets[S.current], ef = p && S.effects[p.effect];
-  if (!ef) { reload(); return; }  // the lists changed under this page: fetch them again
-
-  const onb = button(S.on ? 'On' : 'Off', H.on, {className: S.on ? 'on' : ''});
-  onb.onclick = () => { S.on = !S.on; post('/api/set', {on: S.on}); draw(); };
-  app.append(h('div', {className: 'top'}, h('h1', {textContent: 'beamLED'}), onb));
-  app.append(h('div', {className: 'conn', id: 'status'}));  // only when the board can't be reached
-  if (S.configMode) app.append(h('div', {className: 'conn', textContent: 'Config mode: hotspot and this page only, the lights get no data. Restart (at the bottom) to run normally.'}));
-
-  app.append(heading('Preview', H.preview));
-  const diffuse = h('input', {type: 'checkbox', checked: !pvBare});
-  diffuse.onchange = () => {
-    pvBare = !diffuse.checked;
-    try { localStorage.setItem('beamled.pvlook', pvBare ? 'bare' : 'diffused'); } catch (e) {}
-  };
-  const look = field('Diffuse', diffuse, H.previewLook);
-  const pin = button('📌', H.previewPin, {className: 'pv-pin' + (pvPinned ? ' on' : '')});
-  pin.setAttribute('aria-label', pvPinned ? 'Unpin the preview' : 'Pin the preview');
-  pin.setAttribute('aria-pressed', pvPinned ? 'true' : 'false');
-  pin.onclick = () => {
-    pvPinned = !pvPinned;
-    try { localStorage.setItem('beamled.pvpin', pvPinned ? '1' : ''); } catch (e) {}
-    draw();
-  };
-  app.append(h('div', {className: 'card pv-card' + (pvPinned ? ' pinned' : '')}, h('canvas', {id: 'pv'}),
-    h('div', {className: 'pv-bar'}, look, pin)));
-
-  app.append(h('div', {className: 'card'},
-    slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
-      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'),
-    slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
-      v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
-    lockRow(), ...sparkleRows(p, ef)));
-  app.lastChild.dataset.nofold = '';  // the controls under the preview: not part of its section
-
-
-  app.append(heading('Presets', H.presets));
+// The preset list (click plays) with Auto under it
+function presetsSection() {
   const g = h('div', {className: 'presets'});
   S.presets.forEach((q, i) => {
     const b = button((i + 1) + '  ' + q.name + (q.changed ? ' •' : ''), q.name + ': ' + S.effects[q.effect].name + (q.changed ? ', unsaved changes' : '') + '.',
@@ -560,11 +353,14 @@ function draw() {
   add.onclick = () => presetList({add: S.current});
   if (S.presets.length >= S.maxPresets) off(add, 'all ' + S.maxPresets + ' presets used.');
   g.append(add);
-  app.append(g);
-  app.append(autoRow());
+  return [heading('Presets', H.presets), g, autoRow()];
+}
 
-  app.append(heading('Preset ' + (S.current + 1), H.presets));
-  const card = h('div', {className: 'card'});
+// The playing preset: name, place in the list, In Auto, effect, palette, the box's own rows
+// (BOX.presetRows), timing, its sliders with the music's marks, Animations, Save / Revert
+function presetCard() {
+  const p = S.presets[S.current], ef = p && S.effects[p.effect];
+  const card = h('div', {className: 'card', id: 'presetCard'});
   const nm = h('input', {type: 'text', value: p.name, maxLength: 19});
   nm.onchange = () => {
     if (p.savedName == null && nm.value != p.name && !p.fresh) p.savedName = p.name;
@@ -590,7 +386,7 @@ function draw() {
   const inAuto = h('input', {type: 'checkbox', checked: p.auto !== false});
   inAuto.onchange = () => { p.auto = inAuto.checked; post('/api/preset', {index: S.current, auto: inAuto.checked}); draw(); };
   card.append(field('In Auto', inAuto, H.inAuto));
-  card.append(select('Effect', S.effects.map(e => e.name), p.effect, v =>
+  card.append(select(BOX.effectLabel || 'Effect', S.effects.map(e => e.name), p.effect, v =>
     post('/api/preset', {index: S.current, effect: v}).then(np => { S.presets[S.current] = np; draw(); }),
     ef.name + ': ' + ef.help + ' ' + H.effect));
   {  // what the music picks this effect for
@@ -600,21 +396,14 @@ function draw() {
     if (ch.length) card.append(tip(h('div', {className: 'charline', textContent: '\u266a ' + ch.map(c => c[1]).join(', ') +
       ': with Pick looks, the music plays it for ' + ch.map(c => c[2]).join('; ')}), H.character));
   }
-  const locked = S.paletteLock >= 0 && S.palettes[S.paletteLock];
   card.append(paletteSelect('Palette', p.palette, v => {
-    p.palette = v; post('/api/preset', {index: S.current, palette: v}); }, H.palette +
-    (locked ? ' Now the Palette lock (top) plays ' + locked.name + ' instead; this choice is kept and plays again when the lock is off.' : '')));
-  const mirX = h('input', {type: 'checkbox', checked: !!p.mirrorX});
-  mirX.onchange = () => { p.mirrorX = mirX.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirrorX: mirX.checked}); };
-  card.append(field('Mirror X', mirX, H.mirrorX));
-  const mir = h('input', {type: 'checkbox', checked: !!p.mirror});
-  mir.onchange = () => { p.mirror = mir.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirror: mir.checked}); };
-  card.append(field('Mirror Y', mir, H.mirror));
+    p.palette = v; post('/api/preset', {index: S.current, palette: v}); }, H.palette + (BOX.paletteNote ? BOX.paletteNote() : '')));
+  if (BOX.presetRows) card.append(...BOX.presetRows(p, ef));
   // Timing: tempo and beat come from Ableton Link (or the board's own clock when it is disabled).
   // In beats, the effect's cycle (a band, a revolution, ...) takes 1, 2, 4 ... 64 beats and the
   // speed slider is replaced by that choice.
   // Beats is always in the list; for an effect with no cycle it can't be picked, and says why
-  const modes = ef.steps ? ['Frequency', 'Frequency, follow tempo', 'Beats'] : ['Time', 'Time, follow tempo', 'Beats'];
+  const modes = BOX.timingModes ? BOX.timingModes(ef) : ['Time', 'Time, follow tempo', 'Beats'];
   const timing = ef.cycle ? p.timing : Math.min(p.timing, 1);
   const inBeats = timing == 2;
   const noCycle = ef.name + ' has no cycle to fit to the beat.';
@@ -630,14 +419,18 @@ function draw() {
   const rRow = field('Reverse', rev, H.reverse);
   if (!inBeats) for (const r of [bRow, rRow]) off(r, ef.cycle ? 'Timing is not Beats.' : noCycle);
   card.append(bRow, rRow);
-  if (ef.steps) card.appendChild(stepGrid(p, !inBeats));
+  if (BOX.afterTiming) card.append(...BOX.afterTiming(p, ef, inBeats));
   const motions = p.motions || [];
   const rows = [], moved = j => motions.some(mo => mo.target == j + 1);
   ef.params.forEach((d, j) => {
     const by = motions.findIndex(mo => mo.target == j + 1);
     const row = slider(d.name, d.min, d.max, d.step, p.params[j],
       v => v.toFixed(decimals(d.step)),
-      v => { p.params[j] = v; paramDeps(); markChanged(S.current); liveSend('/beamled/slider' + (j + 1), (v - d.min) / (d.max - d.min), () => post('/api/preset', {index: S.current, params: p.params})); },
+      v => {
+        p.params[j] = v; paramDeps(); markChanged(S.current);
+        if (BOX.sendParam) BOX.sendParam(p, j, v, d);
+        else throttle('p' + j, () => post('/api/preset', {index: S.current, params: p.params}));
+      },
       d.help + ' (' + d.min + ' to ' + d.max + ', default ' + d.def + ')' +
         (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j);
     if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
@@ -646,30 +439,10 @@ function draw() {
     rows[j] = row;
     card.append(row);
   });
-  // Sliders that only count for one setting of a switch slider (Radial): greyed while it is the
-  // other way. A switch moved by a motion can be either, so nothing is greyed then.
-  const rad = ef.params.findIndex(d => d.name == 'Radial'), arm = ef.params.findIndex(d => d.name == 'Arms');
-  paramDeps = () => {
-    ef.params.forEach((d, j) => {
-      if (moved(j)) return;  // greyed for its motion already
-      let why = null, rule = false;
-      if (rad >= 0 && (/^Centre [XY]$/.test(d.name) || /^Angle/.test(d.name))) {  // Gradient
-        rule = true;
-        const radial = p.params[rad] >= 0.5;
-        if (!moved(rad) && !radial && d.name.startsWith('Centre')) why = 'Radial is off.';
-        if (!moved(rad) && radial && d.name.startsWith('Angle')) why = 'Radial is on.';
-      }
-      if (arm >= 0 && (d.name == 'Weave' || d.name.startsWith('Turn'))) {  // Fibres
-        rule = true;
-        if (!moved(arm) && p.params[arm] < 0.5) why = 'Arms is 0.';
-      }
-      if (!rule) return;
-      if (why) off(rows[j], why); else on(rows[j]);
-    });
-  };
+  // Sliders that only count for one setting of another (BOX.paramDeps: greyed while it is the other way)
+  paramDeps = BOX.paramDeps ? BOX.paramDeps(ef, p, rows, moved) : () => {};
   paramDeps();
-  card.append(slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
-    v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse'));
+  if (BOX.afterSliders) card.append(...BOX.afterSliders(p, ef));
   motions.forEach((mo, m) => card.append(motionEditor(p, ef, mo, m)));
   const reset = button('Reset parameters', H.reset);
   reset.onclick = () => { p.params = ef.params.map(d => d.def); p.changed = true; post('/api/preset', {index: S.current, params: p.params}); draw(); };
@@ -687,69 +460,17 @@ function draw() {
   revertBtn = revert;
   revert.onclick = () => post('/api/preset', {index: S.current, revert: true}).then(np => { S.presets[S.current] = np; draw(); });
   card.append(h('div', {className: 'btns'}, save, revert, reset));
-  app.append(card);
-
-  app.append(heading('Palettes', H.palettes));
-  const pc = h('div', {className: 'card'});
-  S.palettes.forEach((q, i) => pc.append(paletteEditor(q, i)));
-  {
-    const add = button('+ Add palette', H.palAddPalette, {className: 'pal-add'});
-    add.onclick = () => post('/api/palettes', {add: S.palettes.length - 1}).then(st => { S = Object.assign(st, {effects: S.effects}); draw(); });
-    if (S.palettes.length >= (S.maxPalettes || 16)) off(add, 'all ' + (S.maxPalettes || 16) + ' palettes used.');
-    pc.append(add);
-  }
-  app.append(pc);
-
-  app.append(h('h2', {textContent: 'Output'}));
-  const tgt = h('input', {type: 'text', value: S.target});
-  tgt.onchange = () => post('/api/set', {target: tgt.value.trim()}).then(() => { S.target = tgt.value.trim(); });
-  app.append(h('div', {className: 'card'},
-    field('Art-Net to', tgt, H.target),
-    slider('Gamma', 1, 3, 0.1, S.gamma, v => v.toFixed(1), v => { S.gamma = v; throttle('g', () => post('/api/set', {gamma: v})); }, H.gamma)));
-
-  app.append(h('h2', {textContent: 'Tempo'}));
-  app.append(linkCard());
-  app.append(musicCard());
-
-  app.append(heading('OSC', H.osc));
-  app.append(tip(h('div', {className: 'card'}, h('div', {className: 'hint', id: 'osc'})), H.osc));
-
-  app.append(h('h2', {textContent: 'Layout'}));
-  app.append(layoutCard());
-
-  app.append(h('h2', {textContent: 'Network'}));
-  app.append(networkCard());
-
-  app.append(heading('Settings file', H.backup));
-  app.append(backupCard());
-
-  app.append(heading('Status', H.status));
-  const stats = h('dl', {className: 'stats'});
-  for (const [k, label] of [['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'], ['wifi', 'WiFi'], ['link', 'Ableton Link'], ['heap', 'Free memory']])
-    stats.append(h('dt', {textContent: label}), h('dd', {id: 'st-' + k}));
-  const rs = button('Restart', H.restart);
-  let rsArmed = 0;
-  rs.onclick = () => {
-    if (Date.now() - rsArmed > 3000) {  // first tap asks, a second within 3 s restarts
-      rsArmed = Date.now(); rs.textContent = 'Restart now?'; rs.className = 'warn';
-      setTimeout(() => { if (Date.now() - rsArmed >= 3000) { rs.textContent = 'Restart'; rs.className = ''; } }, 3100);
-      return;
-    }
-    rs.disabled = true; rs.textContent = 'Restarting…';
-    post('/api/restart', {});
-  };
-  app.append(h('div', {className: 'card'}, stats, h('div', {className: 'btns'}, rs)));
-  applyFolds(app);
-  showStatus();
-  previewSync();
+  return [heading('Preset ' + (S.current + 1), H.presets), card];
 }
 
 // Each section folds under its heading; this browser remembers which (a convenience: the page
 // works the same without storage). The key is the heading without numbers ("Preset 3" -> "Preset").
-const FOLD_KEY = 'beamled.folded';
-let folded = {};
-try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { folded = {}; }
+// Sub-headings (.sub, a card's long lists) fold what follows them in their card, folded until opened.
+let folded = null;
+const foldKey = () => BOX.name.toLowerCase() + '.folded';
 function applyFolds(app) {
+  if (!folded) try { folded = JSON.parse(localStorage.getItem(foldKey()) || '{}') || {}; } catch (e) { folded = {}; }
+  const saveFolds = () => { try { localStorage.setItem(foldKey(), JSON.stringify(folded)); } catch (e) {} };
   let key = null, head = null;
   for (const el of [...app.children]) {
     if (el.dataset.nofold != null) { key = null; head = null; continue; }  // ends the section above it
@@ -764,15 +485,27 @@ function applyFolds(app) {
       const toggle = () => {
         folded[k] = !folded[k];
         if (!folded[k]) delete folded[k];
-        try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) {}
+        saveFolds();
         applyFolds(app);
-        previewSync();
+        if (BOX.afterFold) BOX.afterFold();
       };
       el.onclick = toggle;
       el.onkeydown = e => { if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); toggle(); } };
     } else if (key) {
       el.hidden = !!folded[key];
     }
+  }
+  for (const sb of app.querySelectorAll('.sub')) {
+    const k = 'sub:' + sb.textContent.trim();
+    const isFolded = folded[k] !== false;
+    sb.classList.toggle('folded', isFolded);
+    sb.setAttribute('role', 'button');
+    sb.tabIndex = 0;
+    sb.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
+    const toggle = () => { if (folded[k] === false) delete folded[k]; else folded[k] = false; saveFolds(); applyFolds(app); };
+    sb.onclick = toggle;
+    sb.onkeydown = e => { if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); toggle(); } };
+    for (let n = sb.nextElementSibling; n && !n.classList.contains('sub'); n = n.nextElementSibling) n.hidden = isFolded;
   }
 }
 
@@ -824,21 +557,11 @@ function curve(mo) {
   const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path);
   return svg;
 }
-// What the music does to a slider (its role): a badge under its name, and two bookmarks on its
-// track for the range the music may move it in (at the ends: no limit). Per effect, every preset.
-const ROLE_TEXT = {
-  s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
-  c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
-  k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
-  b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
-  z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
-  n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
-  o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
-  d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
-  p: ['events', 'Position: a new spot on each event.'],
-};
+// What the music does to a slider (its role, BOX.roleText: [what moves it, what it does]): a badge
+// under its name, and two bookmarks on its track for the range the music may move it in (at the
+// ends: no limit). Per effect, every preset.
 function musicMarks(row, e, j, d) {
-  const role = ROLE_TEXT[d.role];
+  const role = (BOX.roleText || {})[d.role];
   if (!role) return;
   const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
   if (!label || !r) return;
@@ -885,28 +608,7 @@ function musicMarks(row, e, j, d) {
   wrap.append(mk(0), mk(1));
 }
 
-// Music limits for this effect: per slider, the range the music may move it in (empty = no limit)
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)'];
-function musicLimitsEditor(e, ef) {
-  const all = S.musicLimits || [], lim = all[e] || [];
-  const box = h('div', {className: 'motion'});
-  box.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Music limits'}),
-    h('span', {className: 'hint', textContent: 'for ' + ef.name + ', every preset with it; empty = none'})), H.musicLimits));
-  ef.params.forEach((d, j) => {
-    const pr = lim[j] || [null, null];
-    const mk = (k, ph) => {
-      const i = h('input', {type: 'number', min: d.min, max: d.max, step: d.step, placeholder: ph, value: pr[k] != null ? pr[k] : '', style: 'width: 6em'});
-      i.onchange = () => {
-        const v = i.value.trim() === '' ? null : +i.value;
-        pr[k] = v; lim[j] = pr; all[e] = lim; S.musicLimits = all;
-        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
-      };
-      return i;
-    };
-    box.append(tip(h('div', {className: 'row'}, h('label', {textContent: d.name}), mk(0, 'min ' + d.min), mk(1, 'max ' + d.max)), H.musicLimits));
-  });
-  return box;
-}
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});
@@ -1022,10 +724,442 @@ function autoRow() {
   const order = tip(h('select'), H.autoOrder);
   ['In order', 'Shuffle'].forEach((l, k) => order.append(h('option', {value: k, textContent: l, selected: (A.shuffle ? 1 : 0) == k})));
   order.onchange = () => send({shuffle: order.value == 1});
+  const row = h('div', {className: 'auto'}, onb, mode, amount, order, h('span', {className: 'hint', id: 'autoLeft'}));
+  if (!BOX.switchFade) return h('div', {}, row);  // a box that cuts between presets
   const fade = slider('Switch fade (beats)', 0, 4, 0.25, A.fade != null ? A.fade : 3, v => v ? v.toFixed(2) : 'cut',
     v => { A.fade = v; throttle('fade', () => post('/api/auto', {fade: v})); }, H.switchFade);
-  return h('div', {}, h('div', {className: 'auto'}, onb, mode, amount, order, h('span', {className: 'hint', id: 'autoLeft'})), fade);
+  return h('div', {}, row, fade);
 }
+
+// ==== Redrawing without disturbing the hand: the board pushes its status once a second; a change
+// counter (rev) for what that doesn't carry (names, the preset list): the page reloads.
+let held = false, redrawDue = false, reloadDue = false;
+// While a slider is dragged or a text field has the cursor, redraws wait
+addEventListener('pointerdown', () => { held = true; }, true);
+addEventListener('pointerup', () => { held = false; setTimeout(settle, 0); }, true);
+addEventListener('focusout', () => setTimeout(settle, 0), true);
+const editing = () => held || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) &&
+  document.activeElement.type != 'range' && document.activeElement.type != 'checkbox');
+function settle() {
+  if (editing()) return;
+  if (reloadDue) { reloadDue = false; redrawDue = false; load(); }
+  else if (redrawDue) { redrawDue = false; draw(); }
+}
+const redraw = () => { redrawDue = true; settle(); };
+function moveSlider(key, v) {
+  const s = sliders[key];
+  if (!s) return redraw();
+  if (held && document.activeElement == s.r) return;  // being dragged here
+  s.r.value = v; s.o.textContent = s.fmt(v);
+}
+const reload = () => { reloadDue = true; settle(); };
+
+// One page at a time. This page's id lasts as long as the page, so reconnecting (after a board
+// restart, say) isn't "another page". When another page has the box, this one asks before taking
+// over; a page that loses it to another shows the same question and lets go of its connection.
+const pageId = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+let sock = null, away = false;
+function elsewhere(text) {
+  away = true;
+  hideTip();
+  document.getElementById('elsewhere-text').textContent = text;
+  document.getElementById('elsewhere').style.display = 'flex';
+}
+if (document.getElementById('elsewhere-go')) document.getElementById('elsewhere-go').onclick = () => {
+  document.getElementById('elsewhere').style.display = 'none';
+  away = false;
+  load().then(() => live(true));
+};
+
+// The live connection (BOX.wsPath): one page at a time (PAGE, BUSY, TAKEN) and the box's status once a
+// second (STATUS). Binary frames are the box's own (BOX.onBinary: beamLED's OSC and preview)
+function live(take = false) {
+  const ws = sock = new WebSocket('ws://' + location.host + (BOX.wsPath || '/'));
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => ws.send(JSON.stringify({COMMAND: 'PAGE', ID: pageId, TAKE: take}));
+  ws.onmessage = e => {
+    if (typeof e.data != 'string') { if (BOX.onBinary) BOX.onBinary(e.data); return; }
+    const m = JSON.parse(e.data);
+    if (m.COMMAND == 'BUSY') {
+      elsewhere(BOX.name + ' is open in another window or on another device. Continue to use it here?');
+      ws.close();
+    } else if (m.COMMAND == 'TAKEN') {
+      elsewhere(BOX.name + ' is now open in another window or on another device. Continue to use it here?');
+      ws.close();
+    } else if (m.COMMAND == 'STATUS') {
+      if (!ws.accepted) { ws.accepted = true; if (BOX.onAccepted) BOX.onAccepted(ws); }
+      const st = m.DATA;
+      if (!S) return;
+      // Something the page shows changed on the box (not by this page: its own changes come back
+      // with their rev): fetch the state again
+      if (!(S.rev >= st.rev) || st.presetCount != S.presets.length) { S.rev = st.rev; reload(); }
+      let changed = st.current != S.current || st.on != S.on;
+      // Unsaved edits per preset (one bit each): the • marks and the Save button follow
+      S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
+      motionClock = {t: performance.now(), m: st.motion || []};
+      Object.assign(S, st);
+      if (changed) redraw(); else showStatus();
+    } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
+      reload();
+    }
+  };
+  // The board restarted or the network dropped: connect again (and reload, things may differ).
+  // Not when another page has it: this one waits for "Continue here".
+  ws.onclose = () => {
+    if (away || ws != sock) return;
+    setTimeout(() => { if (away) return; reloadDue = true; settle(); live(); }, 3000);
+  };
+}
+// beamLED's own page script (after web/common.js)
+let N;
+
+// What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
+const BOX = {
+  name: 'beamLED',
+  effectLabel: 'Effect',
+  wsPath: '/',
+  switchFade: true,  // presets change with a fade (Auto's Switch fade)
+  // What the music does to a slider (its role letter): [what moves it, what it does]
+  roleText: {
+    s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
+    c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
+    k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
+    b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
+    z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
+    n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
+    o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
+    d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
+    p: ['events', 'Position: a new spot on each event.'],
+  },
+  loadExtra: async () => { N = await getJson('/api/net'); },
+  afterFold: () => previewSync(),
+  // OSC bundles from the board (slider moves) and the preview's frames ("BLP5")
+  onBinary: data => {
+    const u8 = new Uint8Array(data);
+    if (u8[0] == 66 && u8[1] == 76 && u8[2] == 80 && u8[3] == 53) { const f = unpack565(data); return f && drawPreview(f); }
+    for (const [addr, v] of oscMessages(data)) oscValue(addr, v);
+  },
+  onAccepted: ws => { ws.send(JSON.stringify({COMMAND: 'LISTEN', DATA: '/'})); pvOn = false; previewSync(); },
+  paletteNote: () => {
+    const locked = S.paletteLock >= 0 && S.palettes[S.paletteLock];
+    return locked ? ' Now the Palette lock (top) plays ' + locked.name + ' instead; this choice is kept and plays again when the lock is off.' : '';
+  },
+  presetRows: p => {
+    const mirX = h('input', {type: 'checkbox', checked: !!p.mirrorX});
+    mirX.onchange = () => { p.mirrorX = mirX.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirrorX: mirX.checked}); };
+    const mir = h('input', {type: 'checkbox', checked: !!p.mirror});
+    mir.onchange = () => { p.mirror = mir.checked; markChanged(S.current); post('/api/preset', {index: S.current, mirror: mir.checked}); };
+    return [field('Mirror X', mirX, H.mirrorX), field('Mirror Y', mir, H.mirror)];
+  },
+  timingModes: ef => ef.steps ? ['Frequency', 'Frequency, follow tempo', 'Beats'] : ['Time', 'Time, follow tempo', 'Beats'],
+  afterTiming: (p, ef, inBeats) => ef.steps ? [stepGrid(p, !inBeats)] : [],
+  // Sliders go out as OSC over the live connection (an HTTP request without it)
+  sendParam: (p, j, v, d) => liveSend('/beamled/slider' + (j + 1), (v - d.min) / (d.max - d.min), () => post('/api/preset', {index: S.current, params: p.params})),
+  // Sliders that only count for one setting of a switch slider (Radial): greyed while it is the
+  // other way. A switch moved by a motion can be either, so nothing is greyed then.
+  paramDeps: (ef, p, rows, moved) => {
+    const rad = ef.params.findIndex(d => d.name == 'Radial'), arm = ef.params.findIndex(d => d.name == 'Arms');
+    return () => {
+      ef.params.forEach((d, j) => {
+        if (moved(j)) return;  // greyed for its motion already
+        let why = null, rule = false;
+        if (rad >= 0 && (/^Centre [XY]$/.test(d.name) || /^Angle/.test(d.name))) {  // Gradient
+          rule = true;
+          const radial = p.params[rad] >= 0.5;
+          if (!moved(rad) && !radial && d.name.startsWith('Centre')) why = 'Radial is off.';
+          if (!moved(rad) && radial && d.name.startsWith('Angle')) why = 'Radial is on.';
+        }
+        if (arm >= 0 && (d.name == 'Weave' || d.name.startsWith('Turn'))) {  // Fibres
+          rule = true;
+          if (!moved(arm) && p.params[arm] < 0.5) why = 'Arms is 0.';
+        }
+        if (!rule) return;
+        if (why) off(rows[j], why); else on(rows[j]);
+      });
+    };
+  },
+  afterSliders: p => [slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
+    v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse')],
+};
+
+// Sliders go to the board as OSC over the live connection: the latest value of each address
+// once per screen refresh, applied on the board's next frame. No HTTP request per move. Without
+// the live connection: the old way (an HTTP request at most every 120 ms). `persist`: also one
+// HTTP request half a second after the last move, so the setting is saved (brightness).
+const oscOut = {}, persistTimer = {};
+let oscQueued = false;
+function oscMessage(addr, v) {
+  const pad = n => (n + 4) & ~3, a = pad(addr.length), buf = new ArrayBuffer(a + 4 + 4), u8 = new Uint8Array(buf);
+  for (let k = 0; k < addr.length; k++) u8[k] = addr.charCodeAt(k);
+  u8[a] = 44; u8[a + 1] = 102;  // ",f"
+  new DataView(buf).setFloat32(a + 4, v);
+  return buf;
+}
+function flushOsc() {
+  oscQueued = false;
+  if (!sock || sock.readyState != 1) return;
+  for (const a in oscOut) { sock.send(oscMessage(a, oscOut[a])); delete oscOut[a]; }
+}
+function liveSend(addr, v, fallback, persist) {
+  if (!sock || sock.readyState != 1 || !sock.accepted) return throttle(addr, fallback);
+  oscOut[addr] = v;
+  if (!oscQueued) { oscQueued = true; requestAnimationFrame(flushOsc); }
+  if (persist) { clearTimeout(persistTimer[addr]); persistTimer[addr] = setTimeout(fallback, 500); }
+}
+
+
+const H = {
+  on: 'Lights on or off, with a 1 s fade. Same as a long press of the button.',
+  brightness: 'Master brightness, after the gamma curve (50% looks half as bright). Saved.',
+  backup: 'Everything in one file: presets, palettes, Auto, Link, output, layout, network. Load it to set up this or another board.',
+  rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips. Then Apply.',
+  restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (hotspot and this page only).',
+  status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
+  auto: 'Presets change by themselves, every so many seconds or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
+  autoEvery: 'How often Auto changes preset: seconds, or bars on the beat grid.',
+  autoOrder: 'In order, or Shuffle (random, never the same twice in a row).',
+  inAuto: 'Auto plays this preset. Saved at once.',
+  presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). Up to 32. • = unsaved changes.',
+  play: 'Play this preset (with the Switch fade).',
+  switchFade: 'Changing preset: fade out, then in, over this many beats in all. 0: cut.',
+  add: 'New preset at the end: a copy of the one playing.',
+  name: 'Preset name, up to 19 characters.',
+  earlier: 'Move one place earlier.',
+  later: 'Move one place later.',
+  del: 'Delete: click twice within 3 s. The last preset stays.',
+  effect: 'Changing it resets the sliders to the new effect’s defaults.',
+  palette: 'Colours from the Palettes list. Editing a palette changes every preset using it.',
+  timing: 'Time: speeds in their own units. Follow tempo: the speed is set for 120 BPM and scales with the tempo. Beats: one cycle takes a whole number of beats, on the bar (effects with a cycle only).',
+  beats: 'Beats per cycle; 4 = one bar. A change eases onto the new grid.',
+  reverse: 'Runs the cycle backwards (Beats timing).',
+  sparkle: 'Twinkles over every preset, kept across preset changes. 0 = none, 1 = about 8% of the LEDs lit.',
+  sparkleBeat: 'When twinkles start: Free (any moment) or on the beat grid, every 4 beats down to 1/8 beat.',
+  mirror: 'Mirrors top to bottom.',
+  mirrorX: 'Mirrors left to right.',
+  sparkleBurst: 'Off: single twinkles. On: a batch flashes on each tick and fades before the next.',
+  paletteLock: 'Every preset plays this palette instead of its own. Not saved.',
+  preview: 'Live view of the LEDs, up to 15 frames/s, bars at their real spacing, first row on the left. No gamma. Sent only while open and on screen.',
+  previewPin: 'Pin (📌): keeps the preview at the top while you scroll. Kept in this browser.',
+  previewLook: 'On: bars as diffused strips. Off: bare LEDs with glare. Kept in this browser.',
+  steps: 'A set step flashes that third of every bar: Top, Center, Bottom. Beats: 32 steps, a 1/16 note each (8 beats per pattern). Frequency: only the first column, which thirds flash (at least one). Click or drag to set. Lighter boxes are beats.',
+  stepsClear: 'Clear all steps (Revert brings them back).',
+  effectBrightness: 'Dims the effect, not the Sparkle overlay. On Strobe: only the Background. Saved.',
+  sparkleBrightness: 'How strongly the twinkles cover the effect: 0 = not at all, 100% = fully. Saved.',
+  sparkleTime: 'Seconds a twinkle lasts (with Through the palette: one run through it). Same amount lit at any time.',
+  sparkleThrough: 'Each twinkle runs through the palette, first colour to last (black, black, red: dark, pops red, fades).',
+  sparkleStep: '0 = random colours. Above 0: each twinkle this far along the palette from the last. ~0.0005 drifts slowly, 0.01 already looks mixed, 0.5 alternates opposites. Fine on the left, coarse on the right.',
+  sparkleColour: 'White, the playing preset’s palette, or any palette. Twinkles replace what is under them: black gives dark twinkles.',
+  pulse: 'Brightness accent: full on each beat, dipping between, strongest on the bar. 0 = steady.',
+  reset: 'Sliders back to the effect’s defaults (not saved).',
+  save: 'Store this preset as it plays now. Unsaved changes play but are lost on a power cut.',
+  revert: 'Back to the saved preset.',
+  motion: 'Moves one slider between From and To by itself. The slider shows ↔. Up to three per preset.',
+  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn).',
+  periodIn: 'Seconds, or beats (on the beat grid, at From on the bar).',
+  periodBeats: 'Beats for one there-and-back (Sawtooth: one run); 4 = one bar.',
+  periodSec: 'Seconds for one there-and-back (Sawtooth: one run).',
+  from: 'One end, in the slider’s units.',
+  to: 'The other end. Below From runs the other way.',
+  phase: 'Where in its cycle: 0 = at From, 0.5 = at To. Offsets one motion from another.',
+  palettes: 'Shared palettes: each preset picks one. Looping effects wrap from the last colour to the first.',
+  palName: 'Palette name, up to 15 characters.',
+  palColour: 'Tap to change, drag along to move, drag off (or Delete) to remove.',
+  palMid: 'Where the blend is half-way. Double-click (or Home): straight blend. Arrow keys nudge.',
+  palScheme: 'The director\u2019s colour schemes this palette belongs to. While the music sends a scheme, a preset whose palette is not in it plays one that is (the same on every box).',
+  palStops: 'Click the bar to add a colour (up to 7). Drag markers to move them, off the bar to remove (2 stay).',
+  palAddPalette: 'New palette at the end: a copy of the last one. Up to 32.',
+  palDelete: 'Delete: click twice within 3 s. Its presets switch to the first palette.',
+  saveAsNew: 'Renamed: Save makes a new preset with this name; this one goes back to its saved state.',
+  target: 'Art-Net destination: the pixel controller, a visualiser PC, or a broadcast (x.x.x.255 or 255.255.255.255). Cable only.',
+  gamma: 'Brightness curve. 2.2 suits most LEDs; lower = brighter darks, higher = deeper darks.',
+  link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
+  music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
+  musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
+  musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
+  musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',
+  musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
+  musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
+  musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  character: 'With Pick looks on, the music chooses presets whose effect has the character the section asks for. The characters are set in the firmware.',
+  musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
+  musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
+  musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
+  bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
+  latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
+  osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
+  nx: 'LEDs per row.',
+  ny: 'Rows.',
+  len: 'Row length in metres.',
+  rowSpacing: 'Distance between rows in metres.',
+  measured: 'Use the uneven row positions built into the firmware (when the row count matches).',
+  rowUni: 'Start universe of each row. Over 170 LEDs a row continues into the next universe.',
+  fill: 'Number the rows one after another from this universe.',
+  apply: 'Apply and save. A new LED count restarts the board (click twice within 4 s).',
+  netName: 'Board name: <name>.local, hotspot and update name. After a restart.',
+  fallback: 'Automatic: used when no DHCP answers within 10 s. Fixed: always. Empty: 169.254.x.x.',
+  ipMode: 'Automatic: DHCP, else the IP below after 10 s. Fixed: always the IP below.',
+  netMask: 'Empty: from the address (/24 for 192.168.x).',
+  gateway: 'Router to other subnets. Empty: none.',
+  apPass: 'Config-mode hotspot password, 8+ characters. Empty: open. - removes a saved one.',
+  netSave: 'Save and restart (lights out for a few seconds).',
+};
+
+
+
+// Palette lock: every preset plays one palette (live only, not saved)
+function lockRow() {
+  const lock = S.paletteLock == null ? -1 : S.paletteLock;
+  const items = [{name: 'Each preset’s own', bg: 'linear-gradient(90deg,#3a3a3a,#5a5a5a)'}]
+    .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
+  return gradSelect('Palette lock', items, lock + 1, v => {
+    S.paletteLock = v - 1; post('/api/set', {paletteLock: v - 1}); draw(); }, H.paletteLock);
+}
+// The Sparkle overlay: one for all presets
+function sparkleRows(p, ef) {
+  const sk = S.sparkle || {amount: 0, beat: 0, burst: false, colour: 0, step: 0, through: false, time: 1.2};
+  S.sparkle = sk;
+  const send = o => post('/api/sparkle', o);
+  const rows = [slider('Sparkle overlay', 0, 1, 0.01, sk.amount, v => v.toFixed(2),
+    v => { sk.amount = v; liveSend('/beamled/sparkle', v, () => send({amount: v}), true); },
+    H.sparkle + (ef.sparkle ? '' : ' (The playing effect is Sparkle itself: no overlay on it.)'), 'sparkle')];
+  rows.push(slider('Sparkle brightness', 0, 255, 1, S.sparkleBrightness == null ? 255 : S.sparkleBrightness, v => Math.round(v / 2.55) + '%',
+    v => { S.sparkleBrightness = v; liveSend('/beamled/sparkle_brightness', v / 255, () => post('/api/set', {sparkleBrightness: v}), true); }, H.sparkleBrightness, 'sparkleBrightness'));
+  const timeRow = slider('Twinkle time (s)', 0.2, 5, 0.1, sk.time || 1.2, v => v.toFixed(1),
+    v => { sk.time = v; liveSend('/beamled/sparkle_time', v, () => send({time: v}), true); }, H.sparkleTime, 'sparkleTime');
+  if (sk.beat && sk.burst) off(timeRow, 'bursts last until the next tick.');
+  rows.push(timeRow);
+  // Listed slow to fast; the codes are the board's (1..4 = 1, 1/2, 1/4, 1/8 beat; 5 = 2, 6 = 4 beats)
+  const beatCodes = [0, 6, 5, 1, 2, 3, 4];
+  rows.push(select('Sparkle timing', ['Free', '4 beats (1 bar)', '2 beats', '1 beat', '1/2 beat', '1/4 beat', '1/8 beat'],
+    Math.max(0, beatCodes.indexOf(sk.beat || 0)), i => {
+      sk.beat = beatCodes[i]; send({beat: sk.beat}); draw(); }, H.sparkleBeat));
+  const burst = h('input', {type: 'checkbox', checked: !!sk.burst});
+  burst.onchange = () => { sk.burst = burst.checked; send({burst: burst.checked}); draw(); };
+  const bRow = field('Bursts', burst, H.sparkleBurst);
+  if (!sk.beat) off(bRow, 'needs a Sparkle timing other than Free.');
+  rows.push(bRow);
+  const own = S.palettes[S.paletteLock >= 0 ? S.paletteLock : p.palette] || S.palettes[0];
+  const items = [{name: 'White', bg: 'linear-gradient(90deg,#8a8a8a,#e0e0e0)'},
+                 {name: 'Preset’s palette (now ' + own.name + ')', bg: palGrad(own)}]
+    .concat(S.palettes.map(q => ({name: q.name, bg: palGrad(q)})));
+  rows.push(gradSelect('Sparkle colour', items, sk.colour || 0, v => { sk.colour = v; send({colour: v}); draw(); }, H.sparkleColour));
+  // On a cube curve: the left half gives the fine steps that matter (a hundred or more twinkles
+  // start every second), the right end still reaches 0.5 and 1. The value itself is the step.
+  const stepOf = q => { const v = q * q * q; return v < 0.01 ? Math.round(v / 0.00005) * 0.00005 : +v.toFixed(2); };
+  const showStep = v => !v ? 'random' : v < 0.01 ? v.toFixed(5).replace(/0+$/, '') : v.toFixed(2);
+  const stepRow = slider('Colour step', 0, 1, 0.005, Math.cbrt(sk.step || 0),
+    q => showStep(stepOf(q)),
+    q => { const v = stepOf(q); sk.step = v; liveSend('/beamled/sparkle_colour_step', v, () => send({step: v}), true); }, H.sparkleStep, 'sparkleStep');
+  const thr = h('input', {type: 'checkbox', checked: !!sk.through});
+  thr.onchange = () => { sk.through = thr.checked; send({through: thr.checked}); draw(); };
+  const thrRow = field('Through the palette', thr, H.sparkleThrough);
+  if (!sk.colour) off(thrRow, 'Sparkle colour is White.');
+  rows.push(thrRow);
+  if (!sk.colour) off(stepRow, 'Sparkle colour is White.');
+  else if (sk.through) off(stepRow, 'Through the palette is on.');
+  rows.push(stepRow);
+  return rows;
+}
+function draw() {
+  hideTip();
+  sliders = {};
+  const app = document.getElementById('app');
+  app.replaceChildren();
+  const p = S.presets[S.current], ef = p && S.effects[p.effect];
+  if (!ef) { reload(); return; }  // the lists changed under this page: fetch them again
+
+  const onb = button(S.on ? 'On' : 'Off', H.on, {className: S.on ? 'on' : ''});
+  onb.onclick = () => { S.on = !S.on; post('/api/set', {on: S.on}); draw(); };
+  app.append(h('div', {className: 'top'}, h('h1', {textContent: 'beamLED'}), onb));
+  app.append(h('div', {className: 'conn', id: 'status'}));  // only when the board can't be reached
+  if (S.configMode) app.append(h('div', {className: 'conn', textContent: 'Config mode: hotspot and this page only, the lights get no data. Restart (at the bottom) to run normally.'}));
+
+  app.append(heading('Preview', H.preview));
+  const diffuse = h('input', {type: 'checkbox', checked: !pvBare});
+  diffuse.onchange = () => {
+    pvBare = !diffuse.checked;
+    try { localStorage.setItem('beamled.pvlook', pvBare ? 'bare' : 'diffused'); } catch (e) {}
+  };
+  const look = field('Diffuse', diffuse, H.previewLook);
+  const pin = button('📌', H.previewPin, {className: 'pv-pin' + (pvPinned ? ' on' : '')});
+  pin.setAttribute('aria-label', pvPinned ? 'Unpin the preview' : 'Pin the preview');
+  pin.setAttribute('aria-pressed', pvPinned ? 'true' : 'false');
+  pin.onclick = () => {
+    pvPinned = !pvPinned;
+    try { localStorage.setItem('beamled.pvpin', pvPinned ? '1' : ''); } catch (e) {}
+    draw();
+  };
+  app.append(h('div', {className: 'card pv-card' + (pvPinned ? ' pinned' : '')}, h('canvas', {id: 'pv'}),
+    h('div', {className: 'pv-bar'}, look, pin)));
+
+  app.append(h('div', {className: 'card'},
+    slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
+      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'),
+    slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
+      v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
+    lockRow(), ...sparkleRows(p, ef)));
+  app.lastChild.dataset.nofold = '';  // the controls under the preview: not part of its section
+
+
+  app.append(...presetsSection(), ...presetCard());
+
+  app.append(heading('Palettes', H.palettes));
+  const pc = h('div', {className: 'card'});
+  S.palettes.forEach((q, i) => pc.append(paletteEditor(q, i)));
+  {
+    const add = button('+ Add palette', H.palAddPalette, {className: 'pal-add'});
+    add.onclick = () => post('/api/palettes', {add: S.palettes.length - 1}).then(st => { S = Object.assign(st, {effects: S.effects}); draw(); });
+    if (S.palettes.length >= (S.maxPalettes || 16)) off(add, 'all ' + (S.maxPalettes || 16) + ' palettes used.');
+    pc.append(add);
+  }
+  app.append(pc);
+
+  app.append(h('h2', {textContent: 'Output'}));
+  const tgt = h('input', {type: 'text', value: S.target});
+  tgt.onchange = () => post('/api/set', {target: tgt.value.trim()}).then(() => { S.target = tgt.value.trim(); });
+  app.append(h('div', {className: 'card'},
+    field('Art-Net to', tgt, H.target),
+    slider('Gamma', 1, 3, 0.1, S.gamma, v => v.toFixed(1), v => { S.gamma = v; throttle('g', () => post('/api/set', {gamma: v})); }, H.gamma)));
+
+  app.append(h('h2', {textContent: 'Tempo'}));
+  app.append(linkCard());
+  app.append(musicCard());
+
+  app.append(heading('OSC', H.osc));
+  app.append(tip(h('div', {className: 'card'}, h('div', {className: 'hint', id: 'osc'})), H.osc));
+
+  app.append(h('h2', {textContent: 'Layout'}));
+  app.append(layoutCard());
+
+  app.append(h('h2', {textContent: 'Network'}));
+  app.append(networkCard());
+
+  app.append(heading('Settings file', H.backup));
+  app.append(backupCard());
+
+  app.append(heading('Status', H.status));
+  const stats = h('dl', {className: 'stats'});
+  for (const [k, label] of [['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'], ['wifi', 'WiFi'], ['link', 'Ableton Link'], ['heap', 'Free memory']])
+    stats.append(h('dt', {textContent: label}), h('dd', {id: 'st-' + k}));
+  const rs = button('Restart', H.restart);
+  let rsArmed = 0;
+  rs.onclick = () => {
+    if (Date.now() - rsArmed > 3000) {  // first tap asks, a second within 3 s restarts
+      rsArmed = Date.now(); rs.textContent = 'Restart now?'; rs.className = 'warn';
+      setTimeout(() => { if (Date.now() - rsArmed >= 3000) { rs.textContent = 'Restart'; rs.className = ''; } }, 3100);
+      return;
+    }
+    rs.disabled = true; rs.textContent = 'Restarting…';
+    post('/api/restart', {});
+  };
+  app.append(h('div', {className: 'card'}, stats, h('div', {className: 'btns'}, rs)));
+  applyFolds(app);
+  showStatus();
+  previewSync();
+}
+
+
+
 
 function paletteEditor(q, i) {
   if (!q.stops || q.stops.length != q.colors.length) q.stops = evenStops(q.colors.length);
@@ -1425,25 +1559,6 @@ function showStatus() {
 // change of a value as OSC (whoever made it: MIMa, the button, another browser), and as text
 // its status once a second, a change counter for what OSC doesn't carry (names, the preset
 // list, layout: the page reloads).
-let held = false, redrawDue = false, reloadDue = false;
-// While a slider is dragged or a text field has the cursor, redraws wait
-addEventListener('pointerdown', () => { held = true; }, true);
-addEventListener('pointerup', () => { held = false; setTimeout(settle, 0); }, true);
-addEventListener('focusout', () => setTimeout(settle, 0), true);
-const editing = () => held || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) &&
-  document.activeElement.type != 'range' && document.activeElement.type != 'checkbox');
-function settle() {
-  if (editing()) return;
-  if (reloadDue) { reloadDue = false; redrawDue = false; load(); }
-  else if (redrawDue) { redrawDue = false; draw(); }
-}
-const redraw = () => { redrawDue = true; settle(); };
-function moveSlider(key, v) {
-  const s = sliders[key];
-  if (!s) return redraw();
-  if (held && document.activeElement == s.r) return;  // being dragged here
-  s.r.value = v; s.o.textContent = s.fmt(v);
-}
 // A parameter's OSC name, as the board makes it: lower case up to any "(unit)", spaces as _
 const slug = n => n.split('(')[0].toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/ +/g, '_');
 
@@ -1514,7 +1629,6 @@ function stepGrid(p, firstOnly) {
   clear.onclick = () => { p.steps = [0, 0, 0, 0]; post('/api/preset', {index: S.current, steps: p.steps}); draw(); };
   return h('div', {}, tip(grid, H.steps), h('div', {className: 'row'}, h('label'), clear));
 }
-let paramDeps = () => {};  // the playing preset's slider dependencies (greying), set by its card
 function oscValue(addr, v) {
   const a = addr.split('/');
   if (a[1] != 'beamled' || !S) return;
@@ -1552,24 +1666,6 @@ function oscValue(addr, v) {
     return;
   }
 }
-const reload = () => { reloadDue = true; settle(); };
-
-// One page at a time. This page's id lasts as long as the page, so reconnecting (after a board
-// restart, say) isn't "another page". When another page has beamLED, this one asks before taking
-// over; a page that loses it to another shows the same question and lets go of its connection.
-const pageId = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
-let sock = null, away = false;
-function elsewhere(text) {
-  away = true;
-  hideTip();
-  document.getElementById('elsewhere-text').textContent = text;
-  document.getElementById('elsewhere').style.display = 'flex';
-}
-document.getElementById('elsewhere-go').onclick = () => {
-  document.getElementById('elsewhere').style.display = 'none';
-  away = false;
-  load().then(() => live(true));
-};
 
 // ---- Live preview: frames from the board while the Preview section is open and the tab shows
 let pvOn = false, pvOff = null, pvDots = null, pvDotImg = null;
@@ -1723,45 +1819,5 @@ function drawBare(u8, nx, ny, cv, ry, y0, M, scale, W, H, dpr, per) {
   c.globalCompositeOperation = 'source-over';
 }
 
-function live(take = false) {
-  const ws = sock = new WebSocket('ws://' + location.host + '/');
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({COMMAND: 'PAGE', ID: pageId, TAKE: take}));
-  ws.onmessage = e => {
-    if (typeof e.data != 'string') {
-      const u8 = new Uint8Array(e.data);
-      if (u8[0] == 66 && u8[1] == 76 && u8[2] == 80 && u8[3] == 53) { const f = unpack565(e.data); return f && drawPreview(f); }  // "BLP5"
-      for (const [addr, v] of oscMessages(e.data)) oscValue(addr, v);
-      return;
-    }
-    const m = JSON.parse(e.data);
-    if (m.COMMAND == 'BUSY') {
-      elsewhere('beamLED is open in another window or on another device. Continue to use it here?');
-      ws.close();
-    } else if (m.COMMAND == 'TAKEN') {
-      elsewhere('beamLED is now open in another window or on another device. Continue to use it here?');
-      ws.close();
-    } else if (m.COMMAND == 'STATUS') {
-      if (!ws.accepted) { ws.accepted = true; ws.send(JSON.stringify({COMMAND: 'LISTEN', DATA: '/'})); pvOn = false; previewSync(); }
-      const st = m.DATA;
-      if (!S) return;
-      if (st.rev != S.rev || st.presetCount != S.presets.length) { S.rev = st.rev; reload(); }
-      let changed = st.current != S.current || st.on != S.on;
-      // Unsaved edits per preset (one bit each): the • marks and the Save button follow
-      S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
-      motionClock = {t: performance.now(), m: st.motion || []};
-      Object.assign(S, st);
-      if (changed) redraw(); else showStatus();
-    } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
-      reload();
-    }
-  };
-  // The board restarted or the network dropped: connect again (and reload, things may differ).
-  // Not when another page has it: this one waits for "Continue here".
-  ws.onclose = () => {
-    if (away || ws != sock) return;
-    setTimeout(() => { if (away) return; reloadDue = true; settle(); live(); }, 3000);
-  };
-}
 load().then(live);
 </script></body></html>)HTML";
