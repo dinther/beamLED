@@ -8,7 +8,7 @@
 // and how it maps to DMX" has the full list):
 //    1 BPM 60 + v/2      2 beat phase 0..255    3 beat in phrase (beat in bar = v % 4)
 //    4 phrase bars       5 types                6 seed            7 energy    8 next energy
-//    9 hue              10 roles + flags (bit 6 clock valid, bit 7 fill-in)
+//    9 colour scheme    10 roles + flags (bit 6 clock valid, bit 7 fill-in)
 //   11 section + flags (bits 0-2 section: 1 breakdown, 2 bass break, 3 groove, 4 full; bit 3
 //      vocals; bit 4 grid unsure; bit 7 analysis present)
 //   12 intensity        13 build              14 event          15 event count
@@ -61,6 +61,15 @@ float musicLevel();           // brightness multiplier 0..1: accents, a stop's b
 float musicFlash();           // a drop's flash, 1 on the downbeat falling to 0 over one beat
 float musicDrum(int d);       // 0 kick, 1 snare, 2 hat: 1 on its hit, dying away (0 without)
 const char* musicLastHit();   // "drop", "stop" or ""
+// The colours: the scheme the director picked for the rig (channel 9), so every box plays its
+// palettes of the same family. 0 = none (each box its own palettes). The list is the director's
+// (music.py SCHEMES); a box tags each palette with the schemes it belongs to (bit s = scheme s).
+constexpr int MUSIC_SCHEMES = 9;  // 0 none, 1 Warm, 2 Fire, 3 Dusk, 4 Cool, 5 Ice, 6 Nature, 7 White, 8 Party
+uint8_t musicScheme();
+const char* musicSchemeName(uint8_t s);
+// Choosing one of n palettes of the scheme by the phrase seed (every box the same): 0..n-1
+int musicChooseScheme(int n);
+
 // Who plays: the director's role for a group (channel 10 bits 0-5; MUSIC_GROUP_*): 0 off,
 // 1 ambient, 2 support, 3 lead. Lead (play as normal) without a fresh block. The level a box plays
 // at for it: off 0, ambient 0.35, support 0.7, lead 1; it changes on the bar line, as the role.

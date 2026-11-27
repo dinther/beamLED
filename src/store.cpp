@@ -6,6 +6,25 @@
 
 Palette palettes[MAX_PALETTES];
 int paletteCount = 0;
+uint16_t paletteSchemes[MAX_PALETTES];
+
+// Scheme tags guessed from a palette's name (bits: 1 Warm, 2 Fire, 3 Dusk, 4 Cool, 5 Ice, 6 Nature,
+// 7 White, 8 Party)
+uint16_t paletteSchemesByName(const char* name) {
+    String n(name);
+    n.toLowerCase();
+    static const struct { const char* word; uint16_t bits; } RULES[] = {
+        {"warm white", 1 << 1 | 1 << 7}, {"sunset", 1 << 1 | 1 << 3}, {"forest", 1 << 6}, {"fire", 1 << 2},
+        {"red", 1 << 2}, {"rainbow", 1 << 8}, {"aurora", 1 << 6 | 1 << 4}, {"deep sea", 1 << 4},
+        {"ocean", 1 << 4}, {"embers", 1 << 2 | 1 << 1}, {"dusk", 1 << 3}, {"evening", 1 << 3},
+        {"candle", 1 << 1}, {"beacon", 1 << 5 | 1 << 4}, {"ice", 1 << 5}, {"sky", 1 << 4},
+        {"cloud", 1 << 7 | 1 << 5}, {"sparkle", 1 << 8}, {"rocket", 1 << 8}, {"pogo", 1 << 8},
+        {"warm", 1 << 1}, {"cool", 1 << 4}, {"white", 1 << 7},
+    };
+    for (const auto& r : RULES)
+        if (n.indexOf(r.word) >= 0) return r.bits;
+    return 0;
+}
 Preset presets[MAX_PRESETS];
 int presetCount = 0;
 Settings settings;
@@ -157,7 +176,7 @@ int32_t storeDirtyMs() { return dirty ? (int32_t)(millis() - dirtyAt) : -1; }
 // Flash wears with every page NVS erases, and NVS erases a page each time a save fills one. So a
 // save writes only what changed since the last: each part is fingerprinted, and a part with the
 // same fingerprint is not written again. Selecting a preset then writes 12 bytes, not 3 KB.
-enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, NUM_PARTS };
+enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, PART_PSCH, NUM_PARTS };
 static uint32_t partPrint[NUM_PARTS];
 static bool partKnown[NUM_PARTS];
 static bool verWritten = false;
@@ -190,6 +209,7 @@ static void rememberSaved() {
     partPrint[PART_LEVELS] = fingerprint(&levels, sizeof(levels));
     partPrint[PART_STEPS] = fingerprint(savedSteps, presetCount * sizeof(Steps));
     partPrint[PART_FADE] = fingerprint(&switchFadeBeats, sizeof(switchFadeBeats));
+    partPrint[PART_PSCH] = fingerprint(paletteSchemes, paletteCount * sizeof(uint16_t));
     for (bool& k : partKnown) k = true;
     verWritten = true;
 }
@@ -218,6 +238,7 @@ static void save() {
     putPart(PART_LEVELS, "lvl", &levels, sizeof(levels));
     putPart(PART_STEPS, "steps", savedSteps, presetCount * sizeof(Steps));
     putPart(PART_FADE, "fade", &switchFadeBeats, sizeof(switchFadeBeats));
+    putPart(PART_PSCH, "pscheme", paletteSchemes, paletteCount * sizeof(uint16_t));
     if (!orderWritten) {  // after the presets and motions in that order
         prefs.putUChar("pord", PARAM_ORDER);
         orderWritten = true;
@@ -362,6 +383,11 @@ bool storeLoad() {
         prefs.getBytes("lvl", &levels, sizeof(levels));
     if (prefs.isKey("fade") && prefs.getBytesLength("fade") == sizeof(switchFadeBeats))
         prefs.getBytes("fade", &switchFadeBeats, sizeof(switchFadeBeats));
+    // Scheme tags: as saved for this palette list, or guessed from the names
+    if (prefs.isKey("pscheme") && prefs.getBytesLength("pscheme") == paletteCount * sizeof(uint16_t))
+        prefs.getBytes("pscheme", paletteSchemes, paletteCount * sizeof(uint16_t));
+    else
+        for (int k = 0; k < paletteCount; k++) paletteSchemes[k] = paletteSchemesByName(palettes[k].name);
     prefs.end();
     if (!(switchFadeBeats >= 0 && switchFadeBeats <= SWITCH_FADE_MAX)) switchFadeBeats = SWITCH_FADE_DEFAULT;
     layoutSanitize(layout);
@@ -729,6 +755,7 @@ int paletteAdd(int from) {
     if (from < 0 || from >= paletteCount) from = 0;
     const int k = paletteCount++;
     palettes[k] = palettes[from];
+    paletteSchemes[k] = paletteSchemes[from];
     char name[sizeof(palettes[k].name)];
     snprintf(name, sizeof(name), "%.10s copy", palettes[from].name);
     strlcpy(palettes[k].name, name, sizeof(palettes[k].name));
@@ -740,7 +767,7 @@ int paletteAdd(int from) {
 // numbers of the palettes after it move down by one (in the saved presets too).
 bool paletteDelete(int k) {
     if (paletteCount <= 1 || k < 0 || k >= paletteCount) return false;
-    for (int j = k; j < paletteCount - 1; j++) palettes[j] = palettes[j + 1];
+    for (int j = k; j < paletteCount - 1; j++) palettes[j] = palettes[j + 1], paletteSchemes[j] = paletteSchemes[j + 1];
     paletteCount--;
     auto fix = [&](Preset& p) {
         if (p.palette == k) p.palette = 0;

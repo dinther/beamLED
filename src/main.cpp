@@ -62,6 +62,7 @@ void engineUnlock() { xSemaphoreGiveRecursive(engineMutex); }
 
 static bool pendingByAuto = false;  // the change under way is Auto's: not one to remember
 static bool pendingCut = false;     // the change under way is a cut (the music's, on the bar line)
+int musicPlayingPalette = -1;       // the palette playing (the director's scheme may swap it in)
 
 static void activate(int i) {
     settings.current = i;
@@ -297,7 +298,19 @@ static void renderFrame(float dt) {
     Preset& p = presets[settings.current];
     const PresetSync& y = presetSync[settings.current];
     // The palette lock, when on, overrides each preset's own palette (without changing it)
-    const int pk = paletteLock >= 0 && paletteLock < paletteCount ? paletteLock : p.palette;
+    int pk = paletteLock >= 0 && paletteLock < paletteCount ? paletteLock : p.palette;
+    // The director's colour scheme: the preset's palette when it belongs to it, else one that does
+    // (chosen by the phrase seed, the same on every box); the palette lock set by hand wins
+    if (paletteLock < 0 && musicScheme()) {
+        const uint16_t bit = 1u << musicScheme();
+        if (!(pk < paletteCount && (paletteSchemes[pk] & bit))) {
+            int cand[MAX_PALETTES], n = 0;
+            for (int k = 0; k < paletteCount; k++)
+                if (paletteSchemes[k] & bit) cand[n++] = k;
+            if (n) pk = cand[musicChooseScheme(n)];
+        }
+    }
+    musicPlayingPalette = pk;
     const Palette& pal = palettes[pk < paletteCount ? pk : 0];
     // The palette tables are rebuilt only when the palette changes
     static Palette built;
@@ -321,6 +334,9 @@ static void renderFrame(float dt) {
         const Motion& mo = presetMotion[settings.current][m];
         motionRate[m] = 0;
         if (!mo.target || mo.target > e.n) continue;
+        // While the director chooses the looks, it moves the sliders: Animations in seconds or beats
+        // wait (those by the music still run). Standalone, without the director, they play as ever.
+        if (mo.inBeats != 2 && musicPicking()) continue;
         float ph;
         uint32_t cycle;
         if (mo.inBeats == 2) {  // by the music: the source (beatsExp) from From to To, no shape

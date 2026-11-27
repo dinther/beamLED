@@ -220,6 +220,22 @@ bool musicClock(double& beat, double& bpm, float dt, float aheadMs) {
 
 // ---------------------------------------------------------------- this frame
 
+uint8_t musicScheme() {
+    if (!musicFresh() || block[8] >= MUSIC_SCHEMES) return 0;
+    return block[8];
+}
+
+const char* musicSchemeName(uint8_t s) {
+    static const char* const NAMES[MUSIC_SCHEMES] = {"none", "Warm", "Fire", "Dusk", "Cool", "Ice", "Nature", "White", "Party"};
+    return s < MUSIC_SCHEMES ? NAMES[s] : "?";
+}
+
+int musicChooseScheme(int n) {
+    if (n <= 0) return 0;
+    const uint32_t h = (uint32_t)block[5] * 2246822519u ^ (uint32_t)block[8] * 3266489917u;
+    return (int)((h >> 7) % (uint32_t)n);
+}
+
 uint8_t musicRole(uint8_t group) {
     if (!musicFresh() || group > 2) return MUSIC_ROLE_LEAD;
     return (block[9] >> (2 * group)) & 3;
@@ -369,5 +385,6 @@ String musicStatusText() {
     if (character) s += " · look: " + String(musicCharName(character));
     if (block[12] > 0) s += " · build " + String(block[12] * 100 / 255) + "%";
     if (*lastHit) s += " · last hit: " + String(lastHit);
+    if (musicScheme()) s += " · colours: " + String(musicSchemeName(musicScheme()));
     return s;
 }

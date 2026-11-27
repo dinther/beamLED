@@ -13,6 +13,7 @@
 #include "engine.h"
 #include "link_clock.h"
 #include "music_in.h"
+extern int musicPlayingPalette;
 #include "net.h"
 #include "osc.h"
 #include "config.h"
@@ -197,6 +198,7 @@ static void paletteJson(JsonObject o, const Palette& p) {
     for (int j = 0; j < p.n; j++) a.add(hexColour(p.c[j]));
     JsonArray s = o["stops"].to<JsonArray>();  // where each colour sits, 0..1
     for (int j = 0; j < p.n; j++) s.add(roundf(p.pos[j] * 1000) / 1000);
+    o["schemes"] = paletteSchemes[&p - palettes];  // the director's colour schemes it belongs to (bits)
     JsonArray m = o["mids"].to<JsonArray>();  // where each blend is half-way, 0..1 of its stretch
     for (int j = 0; j < p.n - 1; j++) m.add(roundf((p.mid[j] ? p.mid[j] : 128) / 256.f * 1000) / 1000);
 }
@@ -308,6 +310,8 @@ static void statusJson(JsonObject o) {
                 (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "") +
                 (musicFresh() ? " · LEDs: " + String(musicRoleName(musicRole(MUSIC_GROUP_LED))) : "");
     m["role"] = musicRoleName(musicRole(MUSIC_GROUP_LED));
+    m["scheme"] = musicSchemeName(musicScheme());
+    m["palette"] = musicPlayingPalette;
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
 }
@@ -636,6 +640,10 @@ static void handlePalette() {
         strlcpy(p.name, d["name"].as<const char*>(), sizeof(p.name));
         webChanged();
     }
+    if (d["schemes"].is<int>()) {  // the director's colour schemes it belongs to (bit s = scheme s)
+        paletteSchemes[i] = d["schemes"].as<int>() & ((1 << MUSIC_SCHEMES) - 2);
+        storeMarkDirty();
+    }
     if (d["colors"].is<JsonArray>()) {
         JsonArray a = d["colors"].as<JsonArray>();
         if (a.size() >= 2) {
@@ -936,6 +944,8 @@ static void settingsApply(JsonDocument& d) {
             for (int j = 0; j < p.n; j++) p.pos[j] = st[j].as<float>();
             paletteSanitizeStops(p);
         }
+        paletteSchemes[k] = q["schemes"].is<int>() ? (uint16_t)(q["schemes"].as<int>() & 0x1FE)
+                                                     : paletteSchemesByName(p.name);  // missing in older files
         JsonArray mi = q["mids"].as<JsonArray>();  // missing in backups from before midpoints
         for (int j = 0; j < PAL_MAX; j++) p.mid[j] = j < (int)mi.size() ? midFrom(mi[j].as<float>()) : 128;
     }

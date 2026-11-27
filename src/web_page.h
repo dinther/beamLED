@@ -272,6 +272,7 @@ const H = {
   palName: 'Palette name, up to 15 characters.',
   palColour: 'Tap to change, drag along to move, drag off (or Delete) to remove.',
   palMid: 'Where the blend is half-way. Double-click (or Home): straight blend. Arrow keys nudge.',
+  palScheme: 'The director\u2019s colour schemes this palette belongs to. While the music sends a scheme, a preset whose palette is not in it plays one that is (the same on every box).',
   palStops: 'Click the bar to add a colour (up to 7). Drag markers to move them, off the bar to remove (2 stay).',
   palAddPalette: 'New palette at the end: a copy of the last one. Up to 32.',
   palDelete: 'Delete: click twice within 3 s. Its presets switch to the first palette.',
@@ -946,6 +947,18 @@ function paletteEditor(q, i) {
   const nm = tip(h('input', {type: 'text', value: q.name, maxLength: 15}), H.palName);
   nm.onchange = () => { q.name = nm.value; send(); draw(); };
   box.append(nm);
+  {  // the director's colour schemes this palette belongs to
+    const names = ['Warm', 'Fire', 'Dusk', 'Cool', 'Ice', 'Nature', 'White', 'Party'];
+    const chips = h('span', {className: 'chips'});
+    names.forEach((n, k) => {
+      const bit = 1 << (k + 1);
+      const c = button(n, H.palScheme, {className: (q.schemes & bit) ? 'chip on' : 'chip'});
+      c.onclick = () => { q.schemes = (q.schemes || 0) ^ bit; c.className = (q.schemes & bit) ? 'chip on' : 'chip';
+        post('/api/palette', {index: i, schemes: q.schemes}); };
+      chips.append(c);
+    });
+    box.append(chips);
+  }
   {
     const del = button('✕', H.palDelete, {className: 'del'});
     del.setAttribute('aria-label', 'Delete palette ' + q.name);
