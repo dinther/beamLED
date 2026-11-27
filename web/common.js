@@ -164,8 +164,10 @@ function gradSelect(label, items, val, onch, help) {
   const close = () => {
     if (!list) return;
     list.remove(); list = null;
+    if (openMenu == wrap) openMenu = null;
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
+    setTimeout(settle, 0);  // a redraw that waited for the list
   };
   const pick = v => { close(); btn.focus(); if (v != val) { val = v; show(v); onch(v); } };
   btn.onclick = () => {
@@ -186,6 +188,7 @@ function gradSelect(label, items, val, onch, help) {
       list.append(li);
     });
     wrap.append(list);
+    openMenu = wrap;  // an open list counts as editing: redraws wait until it closes
     btn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', outside, true);
     const cur = list.children[val] || list.firstChild;
@@ -957,7 +960,8 @@ let held = false, redrawDue = false, reloadDue = false;
 addEventListener('pointerdown', () => { held = true; }, true);
 addEventListener('pointerup', () => { held = false; setTimeout(settle, 0); }, true);
 addEventListener('focusout', () => setTimeout(settle, 0), true);
-const editing = () => held || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) &&
+let openMenu = null;  // a gradient list (gradSelect) that is open
+const editing = () => held || (openMenu && openMenu.isConnected) || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) &&
   document.activeElement.type != 'range' && document.activeElement.type != 'checkbox');
 function settle() {
   if (editing()) return;
