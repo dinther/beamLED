@@ -551,7 +551,7 @@ function musicMarks(row, p, j, d) {
   const src = h('select', {className: 'mus'});
   const opts = [[255, 'Off'], [254, 'Auto: ' + (mp.auto == 255 ? 'none' : MUSIC_SOURCES[mp.auto].replace(/ \(.*/, ''))]]
     .concat(MUSIC_ORDER.map(i => [i, MUSIC_SOURCES[i]]));
-  opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u266a ' + t})));
+  opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u2002\u266a ' + t + '\u2002'})));  // room in the open list (Chrome ignores option padding)
   src.value = mp.source;
   src.onchange = () => send({source: +src.value});
   tip(src, H.mapSource);
@@ -560,7 +560,7 @@ function musicMarks(row, p, j, d) {
   if (eff == 8) {  // Event: how it jumps
     const st = h('select', {className: 'mus'});
     [[0, 'any value'], [2, '2 steps'], [4, '4 steps'], [8, '8 steps'], [130, '2 in turn'], [132, '4 in turn'], [136, '8 in turn']]
-      .forEach(([v, t]) => st.append(h('option', {value: v, textContent: t})));
+      .forEach(([v, t]) => st.append(h('option', {value: v, textContent: ' ' + t + ' '})));
     st.value = mp.steps;
     st.onchange = () => send({source: eff, steps: +st.value});  // setting steps makes the source its own
     tip(st, H.mapSteps);
