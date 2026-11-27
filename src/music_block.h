@@ -60,6 +60,17 @@ float musicBuild();           // 0 outside a build, rising to 1 at the drop it l
 float musicLevel();           // brightness multiplier 0..1: accents, a stop's blackout, a build's rise
 float musicFlash();           // a drop's flash, 1 on the downbeat falling to 0 over one beat
 const char* musicLastHit();   // "drop", "stop" or ""
+// Who plays: the director's role for a group (channel 10 bits 0-5; MUSIC_GROUP_*): 0 off,
+// 1 ambient, 2 support, 3 lead. Lead (play as normal) without a fresh block. The level a box plays
+// at for it: off 0, ambient 0.35, support 0.7, lead 1; it changes on the bar line, as the role.
+enum : uint8_t { MUSIC_GROUP_LED = 0, MUSIC_GROUP_LASER = 1, MUSIC_GROUP_MOVERS = 2 };
+enum : uint8_t { MUSIC_ROLE_OFF = 0, MUSIC_ROLE_AMBIENT = 1, MUSIC_ROLE_SUPPORT = 2, MUSIC_ROLE_LEAD = 3 };
+uint8_t musicRole(uint8_t group);
+float musicRoleLevel(uint8_t group);
+const char* musicRoleName(uint8_t role);
+// Fires a hit now as if the block had sent it ("drop" or "stop"), to judge it without waiting for
+// the music. Needs the block's clock to be followed (musicClockActive) and an analysis, as real hits.
+void musicTestHit(const char* kind);
 
 // The look: what kind of look the section asks for (MUSIC_CHAR_*), and a key that changes on a
 // new character or a new phrase (when a box picks a new look). 0 while not picking.

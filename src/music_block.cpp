@@ -220,6 +220,26 @@ bool musicClock(double& beat, double& bpm, float dt, float aheadMs) {
 
 // ---------------------------------------------------------------- this frame
 
+uint8_t musicRole(uint8_t group) {
+    if (!musicFresh() || group > 2) return MUSIC_ROLE_LEAD;
+    return (block[9] >> (2 * group)) & 3;
+}
+
+float musicRoleLevel(uint8_t group) {
+    static const float LEVEL[4] = {0.f, 0.35f, 0.7f, 1.f};
+    return LEVEL[musicRole(group)];
+}
+
+const char* musicRoleName(uint8_t role) {
+    static const char* const NAMES[4] = {"off", "ambient", "support", "lead"};
+    return NAMES[role & 3];
+}
+
+void musicTestHit(const char* kind) {
+    if (!strcmp(kind, "drop")) dropPending = true;
+    if (!strcmp(kind, "stop")) stopPending = true;
+}
+
 float musicIntensity() { return intensity; }
 float musicBuild() { return musicAnalysed() ? block[12] / 255.f : 0.f; }
 float musicLevel() { return levelNow; }
@@ -310,7 +330,7 @@ void musicUpdate(float dt) {
         if (localBeat < stopUntil) L = 0;
         else stopUntil = -1;  // slam back on the bar line
     }
-    // A drop: a flash on the downbeat, gone over one beat
+    // A drop: a flash on the downbeat, full for a quarter beat, then gone over one beat
     if (dropPending) {
         flashUs = now;
         flashing = true;
@@ -320,9 +340,8 @@ void musicUpdate(float dt) {
     }
     if (flashing) {
         const float beatS = 60.f / musicBpm();
-        const float age = (uint32_t)(now - flashUs) * 1e-6f;
-        flashNow = age < beatS ? 1.f - age / beatS : 0.f;
-        flashNow *= flashNow;
+        const float age = (uint32_t)(now - flashUs) * 1e-6f - 0.25f * beatS;
+        flashNow = age <= 0 ? 1.f : age < beatS ? 1.f - age / beatS : 0.f;
         if (flashNow <= 0) flashing = false;
     }
     levelNow = L;

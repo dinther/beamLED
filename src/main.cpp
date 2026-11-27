@@ -405,7 +405,8 @@ static void renderFrame(float dt) {
 
 // Gamma, brightness and fade in one table. The fade is squared so it looks even to the eye.
 static void buildOutLut() {
-    const float B = settings.brightness / 255.f * level * level * beatPulse() * musicLevel();
+    // The music: accents, hits, builds, and the LEDs' role from the director (off .. lead)
+    const float B = settings.brightness / 255.f * level * level * beatPulse() * musicLevel() * musicRoleLevel(MUSIC_GROUP_LED);
     // The gamma curve (256 powf) only when gamma changes; brightness and fade every frame
     static float gamma = -1, curve[256];
     if (settings.gamma != gamma) {
@@ -541,7 +542,8 @@ void loop() {
         else memset(leds, 0, layoutLeds() * sizeof(CRGB));
         // The page's live preview: the colours as rendered, dimmed as the output is (no gamma)
         if (oscPreviewWanted())
-            oscPreviewFrame(leds, layout.nx, layout.ny, settings.brightness / 255.f * level * level * beatPulse() * musicLevel());
+            oscPreviewFrame(leds, layout.nx, layout.ny, settings.brightness / 255.f * level * level * beatPulse() * musicLevel() *
+                                                            musicRoleLevel(MUSIC_GROUP_LED));
         buildOutLut();
         t1 = micros();
         const IPAddress to(settings.target);

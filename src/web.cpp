@@ -304,7 +304,9 @@ static void statusJson(JsonObject o) {
         }
     }
     m["text"] = musicStatusText() +
-                (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "");
+                (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "") +
+                (musicFresh() ? " · LEDs: " + String(musicRoleName(musicRole(MUSIC_GROUP_LED))) : "");
+    m["role"] = musicRoleName(musicRole(MUSIC_GROUP_LED));
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
 }
@@ -737,6 +739,11 @@ static void handleMusic() {
     if (d["pick"].is<bool>()) musicSettings.pick = d["pick"].as<bool>() ? 1 : 0;
     if (d["accents"].is<float>()) musicSettings.accents = constrain(d["accents"].as<float>(), 0.f, 1.f);
     if (d["hits"].is<bool>()) musicSettings.hits = d["hits"].as<bool>() ? 1 : 0;
+    if (d["test"].is<const char*>()) {  // a hit now, to judge it: nothing to save
+        musicTestHit(d["test"].as<const char*>());
+        handleStatus();
+        return;
+    }
     musicSave();
     webChanged();
     handleStatus();
