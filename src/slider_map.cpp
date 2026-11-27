@@ -52,7 +52,7 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
         case SM_ROLE_DIRECTION: from = mn; to = mx; break;
         case SM_ROLE_POSITION: from = mn + 0.2f * span; to = mn + 0.8f * span; break;
         case SM_ROLE_LEVEL: from = mn; to = v; break;  // dark up to the set brightness (Playing: dark without music)
-        default: from = to = v; break;
+        default: from = mn; to = mx; break;  // no rule: the whole slider
     }
     if (role != SM_ROLE_SPEED && role != SM_ROLE_PERIOD) {
         from = clampf(from, mn, mx);

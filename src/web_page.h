@@ -43,6 +43,7 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .lim .src .dot{position:absolute;top:-2px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff}
 select.mus{display:block;width:max-content;margin-top:2px;max-width:130px;font-size:11px;padding:0;color:var(--acc);background:transparent;border:0;border-bottom:1px solid var(--acc);border-radius:0;appearance:none;-webkit-appearance:none;cursor:pointer}
 select.mus option{background:#222;color:#eee;padding:3px 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip.live{box-shadow:0 0 0 2px #fff}
 .charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
 .row{display:flex;align-items:center;gap:10px;margin:7px 0}
