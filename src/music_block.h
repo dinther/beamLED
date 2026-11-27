@@ -92,6 +92,14 @@ enum : uint8_t { MUSIC_ROLE_OFF = 0, MUSIC_ROLE_AMBIENT = 1, MUSIC_ROLE_SUPPORT 
 uint8_t musicRole(uint8_t group);
 float musicRoleLevel(uint8_t group);
 const char* musicRoleName(uint8_t role);
+// The music as signals for a box's Animations (Period in: Music), 0..1 each:
+//   0 Intensity  1 Build (rising into a drop)  2 Kick  3 Snare  4 Hat (1 on the hit, dying away)
+//   5 Beat (through each beat)  6 Bar (through each bar)  7 Section (breakdown 0, bass break 1/3,
+//   groove 2/3, full 1)  8 Event (a new value, the same on every box, on each event, held)
+//   9 Drop (1 on a drop's downbeat for a quarter beat, then down over a beat)  10 Phrase (through each phrase)
+constexpr int MUSIC_SOURCES = 11;
+float musicSource(int src, double beat);  // beat: the box's beat count (Beat, Bar)
+
 // Fires a hit now as if the block had sent it ("drop" or "stop"), to judge it without waiting for
 // the music. Needs the block's clock to be followed (musicClockActive) and an analysis, as real hits.
 void musicTestHit(const char* kind);

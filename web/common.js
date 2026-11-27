@@ -567,7 +567,8 @@ function musicMarks(row, e, j, d) {
   wrap.append(mk(0), mk(1));
 }
 
-const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)'];
+const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
+  'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)'];
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});

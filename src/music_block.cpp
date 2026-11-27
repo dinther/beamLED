@@ -38,6 +38,8 @@ static bool hitSeen[3] = {false, false, false};
 static bool countKnown = false;
 static uint8_t lastCount = 0;
 static bool dropPending = false, stopPending = false;
+static uint32_t dropUs = 0;   // the last drop (for the Drop source, hits or not)
+static bool dropSeen = false;
 
 // This frame
 static float intensity = 0.5f, levelNow = 1.f, flashNow = 0.f;
@@ -137,7 +139,7 @@ static bool take(const uint8_t* p, int len) {
     // A new event (channel 15 counts them): drops and stops are hits. The first block only
     // learns the count, so joining mid-track fires nothing.
     if (countKnown && block[14] != lastCount) {
-        if (block[13] == EVENT_DROP) dropPending = true;
+        if (block[13] == EVENT_DROP) dropPending = true, dropUs = now, dropSeen = true;
         if (block[13] == EVENT_STOP) stopPending = true;
     }
     lastCount = block[14];
@@ -352,6 +354,43 @@ float musicRoleLevel(uint8_t group) {
 const char* musicRoleName(uint8_t role) {
     static const char* const NAMES[4] = {"off", "ambient", "support", "lead"};
     return NAMES[role & 3];
+}
+
+float musicSource(int src, double beat) {
+    if (src >= 2 && src <= 4) return musicDrum(src - 2);
+    switch (src) {
+        case 0: return musicIntensity();
+        case 1: return musicBuild();
+        case 5: return (float)(beat - floor(beat));
+        case 6: { const double b = beat / 4; return (float)(b - floor(b)); }
+        default: break;
+    }
+    if (!musicAnalysed()) return 0.f;
+    switch (src) {
+        case 7: {  // the section's energy
+            static const float SEC[5] = {0.f, 0.f, 1.f / 3, 2.f / 3, 1.f};
+            const uint8_t s = block[10] & 7;
+            return s <= 4 ? SEC[s] : 0.f;
+        }
+        case 8: {  // a value per event (count, channel 15) and phrase seed: every box the same
+            uint32_t h = (uint32_t)block[14] * 2654435761u ^ (uint32_t)block[5] * 40503u;
+            h ^= h >> 15;
+            h *= 2246822519u;
+            h ^= h >> 13;
+            return (h & 0xFFFF) / 65535.f;
+        }
+        case 9: {  // the drop: full for a quarter beat, then down over a beat
+            if (!dropSeen) return 0.f;
+            const float beatS = 60.f / musicBpm();
+            const float age = (uint32_t)(micros() - dropUs) * 1e-6f - 0.25f * beatS;
+            return age <= 0 ? 1.f : age < beatS ? 1.f - age / beatS : 0.f;
+        }
+        case 10: {  // through the phrase: its beat (channel 3) and the beat's phase (2) over its length (4)
+            const float beats = block[3] * 4.f;
+            return beats > 0 ? fminf(1.f, (block[2] + block[1] / 256.f) / beats) : 0.f;
+        }
+        default: return 0.f;
+    }
 }
 
 void musicTestHit(const char* kind) {

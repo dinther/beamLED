@@ -25,9 +25,7 @@ void musicLimitsLoad();
 void musicLimitsSave();
 bool musicLimit(int e, int j, float& lo, float& hi);  // false: none set
 void musicSetLimit(int e, int j, float lo, float hi);  // NAN for either end = none
-// An Animation driven by the music (Period in: Music): its source, 0..1 now. beat: the board's beat.
-constexpr int MUSIC_SOURCES = 7;  // intensity, build, kick, snare, hat, beat, bar
-float musicSource(int src, double beat);
+// The music sources for Animations: musicSource() in music_block.h (shared)
 // For the page: the sliders the last frame moved (bit j = slider j) and their values, in the
 // sliders' units; effect: which effect they belong to
 uint32_t musicDriven(int& effect, float* out);  // out: MAXP values

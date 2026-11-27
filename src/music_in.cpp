@@ -105,16 +105,6 @@ static float limited(int e, int j, float v) {
     return v;
 }
 
-float musicSource(int src, double beat) {
-    switch (src) {
-        case 0: return musicIntensity();
-        case 1: return musicBuild();
-        case 2: case 3: case 4: return musicDrum(src - 2);
-        case 5: return (float)(beat - floor(beat));                 // through each beat
-        case 6: { const double b = beat / 4; return (float)(b - floor(b)); }  // through each bar
-        default: return 0.f;
-    }
-}
 
 // 0..1, the same for the same phrase, event and slider (every play, every box)
 static float seeded(uint32_t a, uint32_t b, uint32_t c) {
