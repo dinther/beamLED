@@ -12,6 +12,7 @@
 #include "effects.h"
 #include "engine.h"
 #include "link_clock.h"
+#include "signal_map.h"
 #include "music_in.h"
 extern int musicPlayingPalette;
 #include "net.h"
@@ -183,9 +184,9 @@ static void presetJson(JsonObject o, int i) {
         m["target"] = mo.target;
         m["shape"] = mo.shape;
         if (mo.inBeats == 2) {  // by the music: the options its shape byte holds
-            m["toggle"] = musicMapToggle(mo.shape);
-            m["filter"] = musicMapFilter(mo.shape);
-            m["curve"] = musicMapCurve(mo.shape);
+            m["toggle"] = signalMapToggle(mo.shape);
+            m["filter"] = signalMapFilter(mo.shape);
+            m["curve"] = signalMapCurve(mo.shape);
         }
         m["inBeats"] = mo.inBeats == 1;
         m["music"] = mo.inBeats == 2 ? (int)mo.beatsExp : -1;  // by the music: its source, else -1
@@ -540,13 +541,13 @@ static void handlePreset() {
         if (d["music"].is<int>()) {  // by the music: a source 0..MUSIC_SOURCES-1, or -1 for not
             const int src = d["music"].as<int>();
             if (src >= 0 && src < MUSIC_SOURCES) {
-                if (mo.inBeats != 2) mo.shape = musicMapPack(false, 0, 0);  // straight, no filter or toggle
+                if (mo.inBeats != 2) mo.shape = signalMapPack(false, 0, 0);  // straight, no filter or toggle
                 mo.inBeats = 2, mo.beatsExp = src;
             } else if (mo.inBeats == 2) mo.inBeats = 0, mo.beatsExp = 3, mo.shape = SHAPE_SINE;
         }
         if (mo.inBeats == 2 && (d["toggle"].is<bool>() || d["filter"].is<int>() || d["curve"].is<int>()))
-            mo.shape = musicMapPack(d["toggle"] | musicMapToggle(mo.shape), d["filter"] | musicMapFilter(mo.shape),
-                                    d["curve"] | musicMapCurve(mo.shape));
+            mo.shape = signalMapPack(d["toggle"] | signalMapToggle(mo.shape), d["filter"] | signalMapFilter(mo.shape),
+                                    d["curve"] | signalMapCurve(mo.shape));
         if (d["beatsExp"].is<int>()) mo.beatsExp = constrain(d["beatsExp"].as<int>(), 0, 6);
         if (d["seconds"].is<float>()) mo.seconds = constrain(d["seconds"].as<float>(), mo.inBeats == 2 ? 0.f : 0.25f, 600.f);  // music: the high mark
         if (d["phase"].is<float>()) mo.phase = constrain(d["phase"].as<float>(), 0.f, 1.f);
@@ -1038,7 +1039,7 @@ static void settingsApply(JsonDocument& d) {
             mo.beatsExp = constrain(j["beatsExp"] | 3, 0, 6);
             const int src = j["music"] | -1;  // by the music (missing in older files)
             if (src >= 0 && src < MUSIC_SOURCES)
-                mo.inBeats = 2, mo.beatsExp = src, mo.shape = musicMapPack(j["toggle"] | false, j["filter"] | 0, j["curve"] | 0);
+                mo.inBeats = 2, mo.beatsExp = src, mo.shape = signalMapPack(j["toggle"] | false, j["filter"] | 0, j["curve"] | 0);
             mo.from = j["from"] | 0.f;
             mo.to = j["to"] | 1.f;
             if (metres && mo.target) {

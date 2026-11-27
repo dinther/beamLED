@@ -92,18 +92,6 @@ enum : uint8_t { MUSIC_ROLE_OFF = 0, MUSIC_ROLE_AMBIENT = 1, MUSIC_ROLE_SUPPORT 
 uint8_t musicRole(uint8_t group);
 float musicRoleLevel(uint8_t group);
 const char* musicRoleName(uint8_t role);
-// Animations by the music (a box's preset Animations with Period in: Music), as MadMapper maps a
-// signal: the source range (lo..hi of the signal), filter, curve and toggle, giving 0..1 for From..To.
-// The options pack into a byte (a music Animation has no shape): bit 0 toggle, bits 1-2 filter
-// (0 off, 1 smooth ~0.15 s, 2 slow ~0.8 s, 3 peak hold: up at once, down over ~0.5 s), bits 3-7 the
-// curve -16..15 (0 straight; above: slow start, fast end; below: fast start, slow end)
-uint8_t musicMapPack(bool toggle, int filter, int curve);
-bool musicMapToggle(uint8_t opts);
-int musicMapFilter(uint8_t opts);
-int musicMapCurve(uint8_t opts);
-// The signal `raw` (0..1) through the options, for Animation slot 0..7 (its filter's memory): 0..1
-float musicMap(int slot, float raw, uint8_t opts, float lo, float hi, float dt);
-
 // Fires a hit now as if the block had sent it ("drop" or "stop"), to judge it without waiting for
 // the music. Needs the block's clock to be followed (musicClockActive) and an analysis, as real hits.
 void musicTestHit(const char* kind);

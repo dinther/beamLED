@@ -1,5 +1,6 @@
 # Builds src/web_page.h, the page the box serves, from web/:
 #   web/common.css, web/common.js  shared by beamLED and LaserBoks, byte for byte the same in both
+#   web/mapping.css, web/mapping.js the signal map module, shared the same way
 #                                  repos (like the music block core): a fix there lands in both
 #   web/box.html                   this box's <title> and the page body
 #   web/box.css, web/box.js        this box's own styles and script (box.css optional)
@@ -33,8 +34,11 @@ def build(project):
         raise SystemExit("build_page: web/box.html needs a <title>")
     title = m.group(1)
     body = box_html[:m.start()] + box_html[m.end():]
-    css = read(os.path.join(web, "common.css")).rstrip("\n") + "\n" + read(os.path.join(web, "box.css"), False).rstrip("\n")
-    js = read(os.path.join(web, "common.js")).rstrip("\n") + "\n" + read(os.path.join(web, "box.js")).rstrip("\n")
+    shared = ["common", "mapping"]  # shared modules, in order, before the box's own
+    css = "\n".join(read(os.path.join(web, n + ".css"), n != "common").rstrip("\n") for n in shared) + "\n" + \
+        read(os.path.join(web, "box.css"), False).rstrip("\n")
+    js = "\n".join(read(os.path.join(web, n + ".js"), n != "common").rstrip("\n") for n in shared) + "\n" + \
+        read(os.path.join(web, "box.js")).rstrip("\n")
     page = ('<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n'
             "<title>" + title + "</title>\n<style>\n" + css.strip("\n") + "\n</style></head><body>" + body.strip("\n") +
             "\n<script>\n" + js.strip("\n") + "\n</script></body></html>")

@@ -10,6 +10,7 @@
 #include "engine.h"
 #include "link_clock.h"
 #include "music_in.h"
+#include "signal_map.h"
 #include "net.h"
 #include "osc.h"
 #include "palette.h"
@@ -335,7 +336,8 @@ static void renderFrame(float dt) {
             ph = musicSource(mo.beatsExp, beat.beat);
             motionNow[m] = ph;  // the raw signal, for the page
             // source range (Phase .. Seconds; above 1 = 1), filter, curve, toggle (in the shape byte)
-            ph = musicMap(m, ph, mo.shape, mo.phase, mo.seconds <= 1 ? mo.seconds : 1, dt);
+            static SignalMapState mapState[MOTIONS];
+            ph = signalMap(mapState[m], ph, mo.shape, mo.phase, mo.seconds <= 1 ? mo.seconds : 1, dt);
             motionCycle[m] = 0;
             animated |= 1u << (mo.target - 1);
             linked |= 1u << (mo.target - 1);

@@ -354,38 +354,6 @@ const char* musicRoleName(uint8_t role) {
     return NAMES[role & 3];
 }
 
-uint8_t musicMapPack(bool toggle, int filter, int curve) {
-    filter = filter < 0 ? 0 : filter > 3 ? 3 : filter;
-    curve = curve < -16 ? -16 : curve > 15 ? 15 : curve;
-    return (uint8_t)((toggle ? 1 : 0) | filter << 1 | (curve & 31) << 3);
-}
-bool musicMapToggle(uint8_t o) { return o & 1; }
-int musicMapFilter(uint8_t o) { return o >> 1 & 3; }
-int musicMapCurve(uint8_t o) {
-    const int c = o >> 3 & 31;
-    return c < 16 ? c : c - 32;
-}
-
-float musicMap(int slot, float raw, uint8_t opts, float lo, float hi, float dt) {
-    static float held[8];
-    float x = raw;
-    if (slot >= 0 && slot < 8) {
-        float& y = held[slot];
-        switch (musicMapFilter(opts)) {
-            case 1: y += (x - y) * (1.f - expf(-dt / 0.15f)); x = y; break;
-            case 2: y += (x - y) * (1.f - expf(-dt / 0.8f)); x = y; break;
-            case 3: y = fmaxf(x, y * expf(-dt / 0.5f)); x = y; break;
-            default: y = x; break;
-        }
-    }
-    float f = hi > lo + 1e-4f ? (x - lo) / (hi - lo) : (x >= lo ? 1.f : 0.f);
-    f = f < 0 ? 0 : f > 1 ? 1 : f;
-    const int c = musicMapCurve(opts);
-    if (c) f = powf(f, exp2f(c / 4.f));
-    if (musicMapToggle(opts)) f = f >= 0.5f ? 1.f : 0.f;
-    return f;
-}
-
 void musicTestHit(const char* kind) {
     if (!strcmp(kind, "drop")) dropPending = true;
     if (!strcmp(kind, "stop")) stopPending = true;

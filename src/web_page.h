@@ -34,10 +34,6 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .curve{display:block;width:100%;height:44px}
 .curve path{fill:none;stroke:var(--acc);stroke-width:2}
 .curve line{stroke:#444;stroke-width:1}
-.sig{position:relative;flex:1;min-width:0;height:12px;border-radius:3px;background:linear-gradient(90deg,#2a2a2a,#666);margin:4px 0 10px}
-.sig .band{position:absolute;top:0;bottom:0;background:var(--acc);opacity:.45;border-radius:3px}
-.sig .now{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff}
-.sig .mk{position:absolute;top:100%;width:12px;height:10px;margin-left:-6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none}
 .lim{position:relative;flex:1;min-width:0;display:flex;align-items:center}
 .lim input[type=range]{flex:1;min-width:0}
 .lim .mk{position:absolute;top:100%;width:12px;height:10px;margin:-3px 0 0 -6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none;opacity:.35}
@@ -87,6 +83,11 @@ button.warn{background:var(--warn);border-color:var(--warn);color:#fff}
 .pal .ring .off{position:absolute;top:0;bottom:0;background:#121212c8}
 .pal .ring .bm{position:absolute;top:-11px;width:12px;margin-left:-6px;font-size:9px;line-height:10px;color:#eee;text-align:center;cursor:ew-resize;touch-action:none;user-select:none}
 .pal .ring .now{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #000;display:none}
+/* Signal map strips (mapping.js). SHARED: the same in every box. */
+.sig{position:relative;flex:1;min-width:0;height:12px;border-radius:3px;background:linear-gradient(90deg,#2a2a2a,#666);margin:4px 0 10px}
+.sig .band{position:absolute;top:0;bottom:0;background:var(--acc);opacity:.45;border-radius:3px}
+.sig .now{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff}
+.sig .mk{position:absolute;top:100%;width:12px;height:10px;margin-left:-6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none}
 /* beamLED's own styles (after web/common.css) */
 :root{--bg:#121212;--card:#1c1c1c;--line:#333;--fg:#ddd;--dim:#888;--acc:#e0a020;--warn:#d04040}
 h2::before{content:'▾';display:inline-block;width:1.2em;transition:transform .15s}
@@ -734,64 +735,6 @@ function motionEditor(p, ef, mo, m) {
   box.append(tip(pic, H.shape));
   return box;
 }
-// A music Animation's mapping, as MadMapper maps a signal:
-//   Source range: the signal 0..1 (its value now as a white line), two marks: the part that counts
-//                 (low in Phase, high in Seconds; above 1 = 1)
-//   Target range: the slider's own range, two marks: where the slider goes (From .. To; they may
-//                 cross: the slider then moves the other way)
-//   Toggle, Filter, Curve: in the shape byte (the firmware packs them; see music_block.h)
-const signalLines = [];
-function rangeRow(label, lo, hi, a, b, fmt, onChange, help, live) {
-  const strip = h('div', {className: 'sig'});
-  const band = h('div', {className: 'band'}), now = h('div', {className: 'now'});
-  const mk = [h('span', {className: 'mk', textContent: '\u25b2'}), h('span', {className: 'mk', textContent: '\u25b2'})];
-  const v = [a, b];
-  const ends = [h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'}),
-                h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'})];
-  const frac = x => (x - lo) / (hi - lo);
-  const place = () => {
-    const f0 = Math.min(1, Math.max(0, frac(v[0]))), f1 = Math.min(1, Math.max(0, frac(v[1])));
-    band.style.left = Math.min(f0, f1) * 100 + '%'; band.style.width = Math.abs(f1 - f0) * 100 + '%';
-    mk[0].style.left = f0 * 100 + '%'; mk[1].style.left = f1 * 100 + '%';
-    ends[0].value = fmt(v[0]); ends[1].value = fmt(v[1]);
-  };
-  mk.forEach((x, k) => {
-    x.onpointerdown = ev => {
-      x.setPointerCapture(ev.pointerId);
-      x.onpointermove = e2 => {
-        const r = strip.getBoundingClientRect();
-        const f = Math.min(1, Math.max(0, (e2.clientX - r.left) / r.width));
-        v[k] = +fmt(lo + f * (hi - lo));
-        place();
-      };
-      x.onpointerup = () => { x.onpointermove = x.onpointerup = null; onChange(v[0], v[1]); };
-      ev.preventDefault();
-    };
-  });
-  ends.forEach((e, k) => e.onchange = () => {
-    const x = +e.value;
-    if (isFinite(x)) { v[k] = Math.min(hi, Math.max(lo, x)); place(); onChange(v[0], v[1]); }
-  });
-  strip.ondblclick = () => { v[0] = lo; v[1] = hi; place(); onChange(v[0], v[1]); };
-  strip.append(band, now, ...mk);
-  if (live) live(now);
-  place();
-  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), ends[0], strip, ends[1]), help);
-}
-function musicMapping(box, mo, m, d, send) {
-  const hiOf = () => (mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1);
-  box.append(rangeRow('Source range', 0, 1, mo.phase || 0, hiOf(), x => (+x).toFixed(2),
-    (a, b) => { mo.phase = a; mo.seconds = b; send({phase: a, seconds: b}); }, H.sourceRange, now => signalLines[m] = now));
-  const k = d.k || 1, f = x => (+x).toFixed(decimals(d.step));
-  box.append(rangeRow('Target range', d.min, d.max, mo.from * k, mo.to * k, f,
-    (a, b) => { mo.from = a / k; mo.to = b / k; send({from: mo.from, to: mo.to}); }, H.targetRange));
-  const tog = h('input', {type: 'checkbox', checked: !!mo.toggle});
-  tog.onchange = () => { mo.toggle = tog.checked; send({toggle: tog.checked}); };
-  box.append(field('Toggle', tog, H.mapToggle));
-  box.append(select('Filter', ['Off', 'Smooth', 'Slow', 'Peak hold'], mo.filter || 0, v => { mo.filter = v; send({filter: v}); }, H.mapFilter));
-  box.append(slider('Curve', -4, 3.75, 0.25, (mo.curve || 0) / 4, v => (v > 0 ? '+' : '') + v.toFixed(2),
-    v => { mo.curve = Math.round(v * 4); throttle('mc' + m, () => send({curve: mo.curve})); }, H.mapCurve));
-}
 // The moved sliders follow their motions on screen: the board pushes each motion's phase and rate
 // once a second with the status, and the page carries it on between pushes
 let motionClock = {t: 0, m: []};
@@ -1324,6 +1267,68 @@ function live(take = false) {
     if (away || ws != sock) return;
     setTimeout(() => { if (away) return; reloadDue = true; settle(); live(); }, 3000);
   };
+}
+// ==== Signal map: one signal onto a slider, as MadMapper maps a source to a parameter.
+// SHARED: the same, byte for byte, in every box (like common.js). The firmware side is
+// src/signal_map.h/.cpp. rangeRow is a strip with two marks and the numbers at its ends;
+// musicMapping is a music Animation's editor (Source range, Target range, Toggle, Filter, Curve).
+// A music Animation's mapping, as MadMapper maps a signal:
+//   Source range: the signal 0..1 (its value now as a white line), two marks: the part that counts
+//                 (low in Phase, high in Seconds; above 1 = 1)
+//   Target range: the slider's own range, two marks: where the slider goes (From .. To; they may
+//                 cross: the slider then moves the other way)
+//   Toggle, Filter, Curve: in the shape byte (the firmware packs them; see music_block.h)
+const signalLines = [];
+function rangeRow(label, lo, hi, a, b, fmt, onChange, help, live) {
+  const strip = h('div', {className: 'sig'});
+  const band = h('div', {className: 'band'}), now = h('div', {className: 'now'});
+  const mk = [h('span', {className: 'mk', textContent: '\u25b2'}), h('span', {className: 'mk', textContent: '\u25b2'})];
+  const v = [a, b];
+  const ends = [h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'}),
+                h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'})];
+  const frac = x => (x - lo) / (hi - lo);
+  const place = () => {
+    const f0 = Math.min(1, Math.max(0, frac(v[0]))), f1 = Math.min(1, Math.max(0, frac(v[1])));
+    band.style.left = Math.min(f0, f1) * 100 + '%'; band.style.width = Math.abs(f1 - f0) * 100 + '%';
+    mk[0].style.left = f0 * 100 + '%'; mk[1].style.left = f1 * 100 + '%';
+    ends[0].value = fmt(v[0]); ends[1].value = fmt(v[1]);
+  };
+  mk.forEach((x, k) => {
+    x.onpointerdown = ev => {
+      x.setPointerCapture(ev.pointerId);
+      x.onpointermove = e2 => {
+        const r = strip.getBoundingClientRect();
+        const f = Math.min(1, Math.max(0, (e2.clientX - r.left) / r.width));
+        v[k] = +fmt(lo + f * (hi - lo));
+        place();
+      };
+      x.onpointerup = () => { x.onpointermove = x.onpointerup = null; onChange(v[0], v[1]); };
+      ev.preventDefault();
+    };
+  });
+  ends.forEach((e, k) => e.onchange = () => {
+    const x = +e.value;
+    if (isFinite(x)) { v[k] = Math.min(hi, Math.max(lo, x)); place(); onChange(v[0], v[1]); }
+  });
+  strip.ondblclick = () => { v[0] = lo; v[1] = hi; place(); onChange(v[0], v[1]); };
+  strip.append(band, now, ...mk);
+  if (live) live(now);
+  place();
+  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), ends[0], strip, ends[1]), help);
+}
+function musicMapping(box, mo, m, d, send) {
+  const hiOf = () => (mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1);
+  box.append(rangeRow('Source range', 0, 1, mo.phase || 0, hiOf(), x => (+x).toFixed(2),
+    (a, b) => { mo.phase = a; mo.seconds = b; send({phase: a, seconds: b}); }, H.sourceRange, now => signalLines[m] = now));
+  const k = d.k || 1, f = x => (+x).toFixed(decimals(d.step));
+  box.append(rangeRow('Target range', d.min, d.max, mo.from * k, mo.to * k, f,
+    (a, b) => { mo.from = a / k; mo.to = b / k; send({from: mo.from, to: mo.to}); }, H.targetRange));
+  const tog = h('input', {type: 'checkbox', checked: !!mo.toggle});
+  tog.onchange = () => { mo.toggle = tog.checked; send({toggle: tog.checked}); };
+  box.append(field('Toggle', tog, H.mapToggle));
+  box.append(select('Filter', ['Off', 'Smooth', 'Slow', 'Peak hold'], mo.filter || 0, v => { mo.filter = v; send({filter: v}); }, H.mapFilter));
+  box.append(slider('Curve', -4, 3.75, 0.25, (mo.curve || 0) / 4, v => (v > 0 ? '+' : '') + v.toFixed(2),
+    v => { mo.curve = Math.round(v * 4); throttle('mc' + m, () => send({curve: mo.curve})); }, H.mapCurve));
 }
 // beamLED's own page script (after web/common.js)
 let N;
