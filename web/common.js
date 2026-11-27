@@ -564,10 +564,11 @@ function mapMarks(row, mp, d, j, send, help) {
   const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
   if (!label || !r) return;
   const src = h('select', {className: 'mus'});
-  const opts = [[255, 'Off'], [254, 'Auto: ' + (mp.auto == 255 ? 'none' : MUSIC_SOURCES[mp.auto].replace(/ \(.*/, ''))]]
+  const noRule = mp.auto == 255;  // no rule for this slider: Auto is the same as Off, so only Off is offered
+  const opts = [[255, 'Off']].concat(noRule ? [] : [[254, 'Auto: ' + MUSIC_SOURCES[mp.auto].replace(/ \(.*/, '')]])
     .concat(MUSIC_ORDER.map(i => [i, MUSIC_SOURCES[i]]));
   opts.forEach(([v, t]) => src.append(h('option', {value: v, textContent: '\u2002\u266a ' + t + '\u2002'})));  // room in the open list (Chrome ignores option padding)
-  src.value = mp.source;
+  src.value = noRule && mp.source == 254 ? 255 : mp.source;
   src.onchange = () => send({source: +src.value});
   tip(src, help || H.mapSource);
   label.append(src);
