@@ -107,7 +107,7 @@ const char* musicRoleName(uint8_t role);
 //  .. lead 1)  17 Vibe (the position on the mood ring)  18 Tempo (60 .. 180 BPM)  19 Stop (1 for the
 //  stopped bar)  20 Volume  21 Low  22 Mid  23 High  24 Drums  25 Bass  26 Other  27 Vocal level
 //  28 Playing (1 while the director plays a track; 0 when paused, between tracks or not sending for a
-//  second)  29 Avg volume (Volume over the last 5 seconds; no music counts as 0, so it fades out)
+//  second)  29 Avg volume (Volume over the last 5 seconds; no music or not playing counts as 0, so it fades out)
 //  Playing and Avg volume count without music too (they say there is none)
 constexpr int MUSIC_SOURCES = 30;
 bool musicSourceWithoutMusic(int src);  // Playing, Avg volume: valid while no music comes in

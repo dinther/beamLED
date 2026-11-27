@@ -479,7 +479,7 @@ static void hitsOff() {
 // Avg volume: the Volume over the last 5 seconds, 10 samples a second (no music: 0)
 static void volumeAverage(float dt) {
     for (volDue += dt; volDue >= 0.1f; volDue -= 0.1f) {
-        const uint8_t v = musicFresh() ? block[17] : 0;
+        const uint8_t v = musicFresh() && (block[9] & CLOCK_VALID) ? block[17] : 0;  // paused or stopped: silence
         volSum += v - volRing[volAt];
         volRing[volAt] = v;
         volAt = (volAt + 1) % 50;
