@@ -285,6 +285,7 @@ static void statusJson(JsonObject o) {
         const uint32_t mask = musicDriven(de, dv);
         if (mask && de >= 0 && de < NUM_EFFECTS) {
             m["effect"] = de;
+            m["roles"] = effectsRoles(de);
             JsonArray dr = m["drive"].to<JsonArray>();
             for (int j = 0; j < EFFECTS[de].n; j++) {
                 if (mask >> j & 1) dr.add(roundf(dv[j] * 1000) / 1000);

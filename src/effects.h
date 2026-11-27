@@ -60,6 +60,7 @@ extern const int NUM_EFFECTS;
 enum ParamRole : uint8_t { ROLE_NONE, ROLE_SPEED, ROLE_SIZE, ROLE_COUNT, ROLE_CONTRAST, ROLE_SOFTNESS,
                            ROLE_BACKGROUND, ROLE_DIRECTION, ROLE_POSITION, ROLE_COLOUR };
 ParamRole effectsParamRole(int e, int j);
+const char* effectsRoles(int e);  // one letter per slider (s z n c k b d p o, . = none)
 // Presets and backups saved before 2026-11-19 hold an effect's sliders in its old order: these
 // move them to the order of EFFECTS (and back), or one old slider number to its number now
 void effectsParamsFromOldOrder(int e, float* p);

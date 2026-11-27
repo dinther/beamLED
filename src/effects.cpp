@@ -1329,6 +1329,8 @@ static const char* const ROLES[] = {
 };
 static_assert(sizeof(ROLES) / sizeof(ROLES[0]) == sizeof(EFFECTS) / sizeof(EFFECTS[0]), "a role line per effect");
 
+const char* effectsRoles(int e) { return e >= 0 && e < NUM_EFFECTS ? ROLES[e] : ""; }
+
 ParamRole effectsParamRole(int e, int j) {
     if (e < 0 || e >= NUM_EFFECTS || j < 0 || j >= EFFECTS[e].n || j >= (int)strlen(ROLES[e])) return ROLE_NONE;
     switch (ROLES[e][j]) {

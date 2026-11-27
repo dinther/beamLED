@@ -844,7 +844,16 @@ function animateMotions() {
     const v = drive[j];
     if (v != null) {
       if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
-      s.r.value = v; s.o.textContent = s.fmt(v) + ' ♪'; s.driven = true;
+      s.r.value = v; s.driven = true;
+      // The note says what moved it: the channel, its value, and the change from the preset's own
+      const base = p.params[j], pct = Math.round((M.intensity || 0) * 100);
+      const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background'}[(M.roles || '')[j]] || 'slider';
+      const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base)
+        : s.fmt(v) + ' instead of the preset’s ' + s.fmt(base);
+      const tipText = 'Music: intensity ' + pct + '% (music block channel 12) moves the ' + role + ': ' + how;
+      if (!s.note) { s.note = h('span', {className: 'note', textContent: ' ♪'}); }
+      s.note.title = tipText;
+      s.o.textContent = s.fmt(v); s.o.append(s.note);
     } else if (s.driven) {
       s.driven = false; s.r.value = p.params[j]; s.o.textContent = s.fmt(p.params[j]);
     }
