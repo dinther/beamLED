@@ -24,7 +24,7 @@ constexpr uint8_t SM_IN_TURN = 0x80, SM_RANGE_SET = 0x40, SM_STEPS = 0x3F;  // i
 struct SliderMap {
     uint8_t source;  // SM_OFF, SM_AUTO or a music source (0 .. MUSIC_SOURCES-1)
     uint8_t steps;   // Event: SM_STEPS places (0 any), SM_IN_TURN; SM_RANGE_SET: from/to are set
-    uint8_t lo, hi;  // the source range, 0..255 of the signal's 0..1
+    uint8_t lo, hi;  // the source range, 0..255 of the signal's 0..1 (lo above hi: inverted)
     float from, to;  // the target range in the slider's units (when SM_RANGE_SET; else the role's default)
 };
 static_assert(sizeof(SliderMap) == 12, "SliderMap is saved as is: its size must not change");

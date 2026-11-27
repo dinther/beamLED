@@ -66,7 +66,8 @@ bool sliderMapApply(const SliderMap& m, uint8_t role, float v, float mn, float m
     const float raw = musicSource(src, beat);
     signal = raw;
     const float lo = m.lo / 255.f, hi = m.hi / 255.f;
-    float f = hi > lo + 1e-4f ? (raw - lo) / (hi - lo) : (raw >= lo ? 1.f : 0.f);
+    // lo past hi: the signal the other way round; the same: a threshold
+    float f = fabsf(hi - lo) > 1e-4f ? (raw - lo) / (hi - lo) : (raw >= lo ? 1.f : 0.f);
     f = clampf(f, 0, 1);
     const bool wrap = role == SM_ROLE_DIRECTION;
     if (src == SRC_EVENT) {  // jumps: that many places across the range, at random or in turn

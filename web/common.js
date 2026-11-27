@@ -733,7 +733,7 @@ function animateMotions() {
       }
       return;
     }
-    const k = Math.min(rec[0].length - 1, Math.floor((performance.now() - mapClock.t) / 50));
+    const k = Math.min(rec[0].length - 1, Math.floor((performance.now() - mapClock.t) / mapClock.dt * rec[0].length));  // spread over the status interval
     if (dot && dot.isConnected) { dot.style.display = ''; dot.style.left = rec[0][k] / 2.55 + '%'; }
     if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
     let v = d.min + (d.max - d.min) * rec[1][k] / 255;
@@ -742,7 +742,7 @@ function animateMotions() {
     s.o.textContent = s.fmt(v * s.k) + ' \u266a';
   });
 }
-let mapClock = {t: 0, tr: []};  // the maps' recordings (status) and when they came
+let mapClock = {t: 0, dt: 1000, tr: []};  // the maps' recordings (status) and when they came
 requestAnimationFrame(animateMotions);
 
 // Where each colour sits, 0..1: the palette's own, or evenly spaced
@@ -1203,7 +1203,7 @@ function live(take = false) {
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
       S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
-      mapClock = {t: performance.now(), tr: (st.music || {}).trace || []};
+      { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || []}; }
       Object.assign(S, st);
       if (changed) redraw(); else showStatus();
     } else if (m.COMMAND == 'PATH_ADDED' || m.COMMAND == 'PATH_REMOVED') {
