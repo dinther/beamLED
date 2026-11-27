@@ -38,6 +38,12 @@ button:disabled{opacity:.4;cursor:default}
 .row label{flex:0 0 130px;color:#bbb}
 .row input[type=range]{flex:1;min-width:0;accent-color:var(--acc)}
 .row output{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+.row label .mus{display:block;font-size:11px;color:var(--acc);opacity:.8;white-space:nowrap}
+.lim{position:relative;flex:1;min-width:0;display:flex;align-items:center}
+.lim input[type=range]{flex:1;min-width:0}
+.lim .mk{position:absolute;top:100%;width:12px;height:10px;margin:-3px 0 0 -6px;font-size:10px;line-height:10px;text-align:center;color:var(--acc);cursor:ew-resize;touch-action:none;user-select:none;opacity:.35}
+.lim .mk.set{opacity:1}
+.charline{margin:-2px 0 6px 140px;font-size:12px;color:var(--dim)}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
 select,input[type=text],input[type=password],input[type=number]{flex:1;min-width:0;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:6px 8px;font:inherit}
 .pal{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -287,6 +293,7 @@ const H = {
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
   musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  character: 'With Pick looks on, the music chooses presets whose effect has the character the section asks for. The characters are set in the firmware.',
   musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
@@ -571,6 +578,13 @@ function draw() {
   card.append(select('Effect', S.effects.map(e => e.name), p.effect, v =>
     post('/api/preset', {index: S.current, effect: v}).then(np => { S.presets[S.current] = np; draw(); }),
     ef.name + ': ' + ef.help + ' ' + H.effect));
+  {  // what the music picks this effect for
+    const C = [[1, 'calm', 'breakdowns, vocals without kick'], [2, 'flowing', 'bass breaks, grooves with vocals'],
+               [4, 'beat', 'grooves and full sections'], [8, 'build', 'builds into a drop'], [16, 'hit', 'drops and stops']];
+    const ch = C.filter(c => (ef.character || 0) & c[0]);
+    if (ch.length) card.append(tip(h('div', {className: 'charline', textContent: '\u266a ' + ch.map(c => c[1]).join(', ') +
+      ': with Pick looks, the music plays it for ' + ch.map(c => c[2]).join('; ')}), H.character));
+  }
   const locked = S.paletteLock >= 0 && S.palettes[S.paletteLock];
   card.append(paletteSelect('Palette', p.palette, v => {
     p.palette = v; post('/api/preset', {index: S.current, palette: v}); }, H.palette +
@@ -613,6 +627,7 @@ function draw() {
         (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j);
     if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
     else if (inBeats && j == ef.speedParam) off(row, 'Timing is Beats: Beats per ' + ef.cycle + ' sets the speed.');
+    musicMarks(row, p.effect, j, d);
     rows[j] = row;
     card.append(row);
   });
@@ -641,7 +656,6 @@ function draw() {
   card.append(slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
     v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse'));
   motions.forEach((mo, m) => card.append(motionEditor(p, ef, mo, m)));
-  card.append(musicLimitsEditor(p.effect, ef));
   const reset = button('Reset parameters', H.reset);
   reset.onclick = () => { p.params = ef.params.map(d => d.def); p.changed = true; post('/api/preset', {index: S.current, params: p.params}); draw(); };
   const asNew = p.savedName != null;
@@ -795,6 +809,67 @@ function curve(mo) {
   const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path);
   return svg;
 }
+// What the music does to a slider (its role): a badge under its name, and two bookmarks on its
+// track for the range the music may move it in (at the ends: no limit). Per effect, every preset.
+const ROLE_TEXT = {
+  s: ['intensity', 'Speed: a quarter in the quietest bars, four times in the fullest, faster still into a drop.'],
+  c: ['intensity', 'Contrast: harder in full sections, softer in breakdowns.'],
+  k: ['intensity', 'Softness: crisper in full sections, hazier in breakdowns.'],
+  b: ['intensity', 'Background: a glow in breakdowns, black in full sections.'],
+  z: ['section', 'Size: smaller and busier in full sections, larger in breakdowns, a little different each phrase.'],
+  n: ['section', 'Count: one more in full sections, one fewer in breakdowns.'],
+  o: ['section', 'Colour: a wider step in full sections, narrower when calm.'],
+  d: ['events', 'Direction: turns 45, 90 or 180 degrees on each event (drop, breakdown, ...).'],
+  p: ['events', 'Position: a new spot on each event.'],
+};
+function musicMarks(row, e, j, d) {
+  const role = ROLE_TEXT[d.role];
+  if (!role) return;
+  const label = row.querySelector('label'), r = row.querySelector('input[type=range]');
+  if (!label || !r) return;
+  label.append(h('span', {className: 'mus', textContent: '\u266a ' + role[0], title: 'The music moves it. ' + role[1] +
+    ' The two marks under the slider limit how far (drag them in).'}));
+  const all = S.musicLimits || (S.musicLimits = []), lim = all[e] || (all[e] = []);
+  const pr = lim[j] || [null, null];
+  const wrap = h('div', {className: 'lim'});
+  r.replaceWith(wrap);
+  wrap.append(r);
+  const frac = v => (v - d.min) / (d.max - d.min);
+  const mk = k => {
+    const m = h('span', {className: 'mk', textContent: '\u25b2'});
+    const place = () => {
+      const v = pr[k] != null ? pr[k] : (k ? d.max : d.min);
+      m.style.left = (frac(v) * 100) + '%';
+      m.className = pr[k] != null ? 'mk set' : 'mk';
+      m.title = (k ? 'Music max: ' : 'Music min: ') + (pr[k] != null ? (+pr[k]).toFixed(decimals(d.step)) : 'none') + ' (drag; to the end for none)';
+    };
+    m.onpointerdown = ev => {
+      m.setPointerCapture(ev.pointerId);
+      const move = e2 => {
+        const b = wrap.getBoundingClientRect();
+        let f = Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width));
+        let v = d.min + f * (d.max - d.min);
+        v = Math.round(v / d.step) * d.step;
+        if (k == 0 && pr[1] != null) v = Math.min(v, pr[1]);
+        if (k == 1 && pr[0] != null) v = Math.max(v, pr[0]);
+        const atEnd = k ? v >= d.max - d.step / 2 : v <= d.min + d.step / 2;
+        pr[k] = atEnd ? null : v;
+        place();
+      };
+      const up = () => {
+        m.onpointermove = m.onpointerup = null;
+        lim[j] = pr;
+        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
+      };
+      m.onpointermove = move; m.onpointerup = up;
+      ev.preventDefault();
+    };
+    place();
+    return m;
+  };
+  wrap.append(mk(0), mk(1));
+}
+
 // Music limits for this effect: per slider, the range the music may move it in (empty = no limit)
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)'];
 function musicLimitsEditor(e, ef) {

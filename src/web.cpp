@@ -338,7 +338,9 @@ static uint32_t effectsVersion() {
     auto str = [&](const char* s) { if (s) add(s, strlen(s) + 1); else add("", 1); };
     for (int i = 0; i < NUM_EFFECTS; i++) {
         const EffectDef& e = EFFECTS[i];
-        str(e.name); str(e.cycle); str(e.help);
+        str(e.name); str(e.cycle); str(e.help); str(effectsRoles(i));
+        const uint8_t ch = effectsCharacter(i);
+        add(&ch, 1);
         add(&e.n, 1); add(&e.speedParam, 1); add(&e.ownSparkle, 1);
         for (int j = 0; j < e.n; j++) {
             const ParamDef& p = e.params[j];
@@ -361,6 +363,8 @@ static void effectsTail(ChunkOut& out) {
         o["speedParam"] = EFFECTS[i].speedParam;
         if (EFFECTS[i].steps) o["steps"] = true;  // plays the preset's step pattern
         o["help"] = EFFECTS[i].help;
+        o["character"] = effectsCharacter(i);  // what the music picks it for (CHAR_* bits)
+        const char* roles = effectsRoles(i);   // what the music does to each slider (a letter each)
         JsonArray ps = o["params"].to<JsonArray>();
         for (int j = 0; j < EFFECTS[i].n; j++) {
             const ParamDef& pd = EFFECTS[i].params[j];
@@ -371,6 +375,8 @@ static void effectsTail(ChunkOut& out) {
             q["max"] = pd.max;
             q["step"] = pd.step;
             q["def"] = pd.def;
+            const char r[2] = {j < (int)strlen(roles) ? roles[j] : '.', 0};
+            q["role"] = r;
         }
         if (i) out.write(',');
         serializeJson(d, out);
