@@ -68,6 +68,8 @@ void netLoad() {
     const IPAddress def(cfg::ETH_IP[0], cfg::ETH_IP[1], cfg::ETH_IP[2], cfg::ETH_IP[3]);
     netSettings.fallbackIp = IPAddress(prefs.getUInt("fallback", (uint32_t)def));
     netSettings.fixedIp = prefs.getBool("fixed", false);
+    netSettings.netmask = IPAddress(prefs.getUInt("mask", 0));
+    netSettings.gateway = IPAddress(prefs.getUInt("gw", 0));
     netSettings.apPass = prefs.getString("appass", "");
     prefs.end();
 }
@@ -79,6 +81,8 @@ void netSave() {
     prefs.putString("name", netSettings.name);
     prefs.putUInt("fallback", (uint32_t)netSettings.fallbackIp);
     prefs.putBool("fixed", netSettings.fixedIp);
+    prefs.putUInt("mask", (uint32_t)netSettings.netmask);
+    prefs.putUInt("gw", (uint32_t)netSettings.gateway);
     prefs.putString("appass", netSettings.apPass);
     prefs.end();
 }
@@ -100,6 +104,18 @@ static IPAddress netmaskFor(IPAddress ip) {
     if (ip[0] < 128) return IPAddress(255, 0, 0, 0);
     if (ip[0] < 192) return IPAddress(255, 255, 0, 0);
     return IPAddress(255, 255, 255, 0);
+}
+
+IPAddress netAutoNetmask() { return netmaskFor(fallbackIp()); }
+
+// The address, mask and gateway from the settings (Fixed, or the fallback)
+static void configStatic() {
+    const IPAddress ip = fallbackIp();
+    const IPAddress mask = (uint32_t)netSettings.netmask ? netSettings.netmask : netmaskFor(ip);
+    ETH.config(ip, netSettings.gateway, mask);
+    Serial.printf("%s IP %s/%s, gateway %s\n", netSettings.fixedIp ? "Fixed" : "No DHCP answer, fallback",
+                  ip.toString().c_str(), mask.toString().c_str(),
+                  (uint32_t)netSettings.gateway ? netSettings.gateway.toString().c_str() : "none");
 }
 
 // ---------------------------------------------------------------- Ethernet
@@ -160,23 +176,19 @@ static void onHotspotEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 
 static void checkDhcpFallback() {
     if (usingFallback || !linkUp) return;
-    IPAddress ip = fallbackIp();
     if (netSettings.fixedIp) {  // at once, also over a DHCP lease; no probing
-        ETH.config(ip, IPAddress(0, 0, 0, 0), netmaskFor(ip));
+        configStatic();
         usingFallback = true;
         gotIp = true;
-        Serial.printf("Fixed IP %s/%s\n", ip.toString().c_str(), netmaskFor(ip).toString().c_str());
         return;
     }
     if (gotIp || millis() - linkUpAt < DHCP_TIMEOUT_MS) return;
-    ETH.config(ip, IPAddress(0, 0, 0, 0), netmaskFor(ip));
+    configStatic();
     usingFallback = true;
     gotIp = true;
     dhcpProbe.begin(68);
     dhcpProbing = true;
     fallbackSince = lastDhcpProbeAt = millis();
-    Serial.printf("No DHCP answer, using fallback IP %s/%s\n", ip.toString().c_str(),
-                  netmaskFor(ip).toString().c_str());
 }
 
 static void restartDhcp() {

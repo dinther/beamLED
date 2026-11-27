@@ -19,6 +19,8 @@ struct NetSettings {
     String name;          // hostname, mDNS name, hotspot name
     IPAddress fallbackIp; // 0.0.0.0 = automatic 169.254.x.x
     bool fixedIp;         // always use fallbackIp, even with a DHCP server present
+    IPAddress netmask;    // for fallbackIp; 0.0.0.0 = from the address (/8, /16 or /24)
+    IPAddress gateway;    // for fallbackIp; 0.0.0.0 = none (only the local subnet is reached)
     String apPass;        // hotspot password, empty = open (8+ characters otherwise)
 };
 
@@ -36,6 +38,7 @@ bool netServing();          // that, or the hotspot: the web server can start
 bool netCanSendTo(IPAddress to);  // Art-Net to `to` goes out over the cable (never WiFi)
 IPAddress netCurrentIp();
 IPAddress netAutoFallbackIp();
+IPAddress netAutoNetmask();  // the mask an empty Subnet mask gives for the address set now
 String netModeText();
 String netWifiText();
 

@@ -686,12 +686,32 @@ static void handleLink() {
     handleStatus();
 }
 
+// An IP field: empty = 0.0.0.0. False (into unchanged) when it isn't an address.
+static bool ipField(JsonVariant v, IPAddress& into) {
+    String s = v.as<const char*>();
+    s.trim();
+    IPAddress ip;
+    if (!s.length()) ip = IPAddress(0, 0, 0, 0);
+    else if (!ip.fromString(s)) return false;
+    into = ip;
+    return true;
+}
+static String ipText(IPAddress ip) { return (uint32_t)ip ? ip.toString() : String(""); }
+// A subnet mask: ones, then zeros (0.0.0.0 = automatic)
+static bool maskOk(IPAddress m) {
+    const uint32_t v = ((uint32_t)m[0] << 24) | ((uint32_t)m[1] << 16) | ((uint32_t)m[2] << 8) | m[3];
+    return (~v & (~v + 1)) == 0;
+}
+
 static void handleNetGet() {
     JsonDocument d;
     d["name"] = netSettings.name;
     d["fallback"] = (uint32_t)netSettings.fallbackIp ? netSettings.fallbackIp.toString() : String("");
     d["autoFallback"] = netAutoFallbackIp().toString();
     d["fixed"] = netSettings.fixedIp;
+    d["mask"] = ipText(netSettings.netmask);
+    d["autoMask"] = netAutoNetmask().toString();
+    d["gateway"] = ipText(netSettings.gateway);
     d["apPassSet"] = netSettings.apPass.length() > 0;
     sendJson(d);
 }
@@ -711,6 +731,15 @@ static void handleNetSet() {
         else { reply(400, "text/plain", "bad fallback IP"); return; }
     }
     if (d["fixed"].is<bool>()) netSettings.fixedIp = d["fixed"].as<bool>();
+    if (d["mask"].is<const char*>()) {
+        IPAddress m;
+        if (!ipField(d["mask"], m) || !maskOk(m)) { reply(400, "text/plain", "bad subnet mask"); return; }
+        netSettings.netmask = m;
+    }
+    if (d["gateway"].is<const char*>() && !ipField(d["gateway"], netSettings.gateway)) {
+        reply(400, "text/plain", "bad gateway");
+        return;
+    }
     auto pass = [](JsonVariant v, String& into) {
         if (!v.is<const char*>()) return;
         String s = v.as<const char*>();
@@ -768,6 +797,8 @@ static void handleBackup() {
     n["name"] = netSettings.name;
     n["fallback"] = (uint32_t)netSettings.fallbackIp ? netSettings.fallbackIp.toString() : String("");
     n["fixed"] = netSettings.fixedIp;
+    n["mask"] = ipText(netSettings.netmask);
+    n["gateway"] = ipText(netSettings.gateway);
     n["hotspotPassword"] = netSettings.apPass;
     sendJson(d);
     replyTail = listsTail;  // "palettes" and "presets", one at a time
@@ -927,6 +958,9 @@ static void settingsApply(JsonDocument& d) {
             else if (ip.fromString(s)) netSettings.fallbackIp = ip;
         }
         if (n["fixed"].is<bool>()) netSettings.fixedIp = n["fixed"].as<bool>();
+        IPAddress m;
+        if (n["mask"].is<const char*>() && ipField(n["mask"], m) && maskOk(m)) netSettings.netmask = m;
+        if (n["gateway"].is<const char*>()) ipField(n["gateway"], netSettings.gateway);
         if (n["hotspotPassword"].is<const char*>()) netSettings.apPass = n["hotspotPassword"].as<const char*>();
         netSave();
     }

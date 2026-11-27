@@ -291,8 +291,10 @@ const H = {
   fill: 'Number the rows one after another from this universe.',
   apply: 'Apply and save. A new LED count restarts the board (click twice within 4 s).',
   netName: 'Board name: <name>.local, hotspot and update name. After a restart.',
-  fallback: 'Used when no DHCP answers within 10 s, or always with Fixed IP. Empty: automatic 169.254.x.x.',
-  ipMode: 'DHCP: ask the network, else the IP below after 10 s. Fixed IP: always the IP below. After a restart.',
+  fallback: 'Automatic: used when no DHCP answers within 10 s. Fixed: always. Empty: 169.254.x.x.',
+  ipMode: 'Automatic: DHCP, else the IP below after 10 s. Fixed: always the IP below.',
+  netMask: 'Empty: from the address (/24 for 192.168.x).',
+  gateway: 'Router to other subnets. Empty: none.',
   apPass: 'Config-mode hotspot password, 8+ characters. Empty: open. - removes a saved one.',
   netSave: 'Save and restart (lights out for a few seconds).',
 };
@@ -1086,22 +1088,27 @@ function layoutCard() {
 
 function networkCard() {
   const name = h('input', {type: 'text', value: N.name, maxLength: 31});
-  const mode = tip(h('select'), H.ipMode);
-  ['DHCP', 'Fixed IP'].forEach((l, k) => mode.append(h('option', {value: k, textContent: l, selected: (N.fixed ? 1 : 0) == k})));
+  let fixed = !!N.fixed;
+  const autoB = button('Automatic', H.ipMode), fixB = button('Fixed', H.ipMode);
+  const showMode = () => { autoB.className = fixed ? '' : 'on'; fixB.className = fixed ? 'on' : ''; };
+  autoB.onclick = () => { fixed = false; showMode(); };
+  fixB.onclick = () => { fixed = true; showMode(); };
+  showMode();
   const fb = h('input', {type: 'text', value: N.fallback, placeholder: 'automatic: ' + N.autoFallback});
-  const fbLabel = h('label', {textContent: N.fixed ? 'IP address' : 'Fallback IP'});
-  mode.onchange = () => { fbLabel.textContent = mode.value == 1 ? 'IP address' : 'Fallback IP'; };
+  const mask = h('input', {type: 'text', value: N.mask || '', placeholder: 'automatic: ' + N.autoMask});
+  const gw = h('input', {type: 'text', value: N.gateway || '', placeholder: 'none'});
   const ap = h('input', {type: 'password', placeholder: N.apPassSet ? 'saved (leave empty to keep, - to remove)' : 'open hotspot'});
   const msg = h('div', {className: 'hint'});
-  const save = button('Save and restart', H.netSave, {className: 'on'});
-  save.onclick = () => post('/api/net', {name: name.value, fallback: fb.value, fixed: mode.value == 1, apPass: ap.value})
-    .then(() => { msg.textContent = 'Restarting... reconnect at http://' + (mode.value == 1 ? (fb.value.trim() || N.autoFallback) : name.value + '.local') + ' in a few seconds.'; })
+  const save = button('Save and restart', H.netSave);
+  save.onclick = () => post('/api/net', {name: name.value, fallback: fb.value, fixed, mask: mask.value, gateway: gw.value, apPass: ap.value})
+    .then(() => { msg.textContent = 'Restarting... reconnect at http://' + (fixed ? (fb.value.trim() || N.autoFallback) : name.value + '.local') + ' in a few seconds.'; })
     .catch(e => { msg.textContent = e.message; });
   return h('div', {className: 'card'},
-    field('Name', name, H.netName), field('Address', mode, H.ipMode),
-    tip(h('div', {className: 'row'}, fbLabel, fb), H.fallback), field('Hotspot password', ap, H.apPass),
-    h('div', {className: 'row'}, h('label'), save), msg,
-    h('p', {className: 'hint', textContent: 'Ethernet only: DHCP first; with no answer after 10 s the fallback IP is used. Fixed IP: that address at once. No WiFi in normal running. Hold the button on the board while it powers up for config mode: a hotspot named after the board with this page at http://192.168.4.1, and no light output until the next restart.'}));
+    tip(h('div', {className: 'row'}, h('label', {textContent: 'Address'}), h('div', {className: 'btns'}, autoB, fixB)), H.ipMode),
+    field('IP address', fb, H.fallback), field('Subnet mask', mask, H.netMask), field('Gateway', gw, H.gateway),
+    field('Name', name, H.netName), field('Hotspot password', ap, H.apPass),
+    h('div', {className: 'btns', style: 'justify-content:flex-end'}, save), msg,
+    h('p', {className: 'hint', textContent: 'Ethernet only. Automatic: DHCP first; with no answer after 10 s the IP address above is used. Fixed: that address at once. No WiFi in normal running. Hold the button on the board while it powers up for config mode: a hotspot named after the board with this page at http://192.168.4.1, and no light output until the next restart.'}));
 }
 
 // Settings file: download everything as one file, or load one (it replaces everything, then the
