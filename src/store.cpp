@@ -732,6 +732,9 @@ float motionShape(uint8_t shape, float ph, uint32_t cycle, int m) {
     // Steadily From to To over the whole period, then straight back to From: on an Angle from -180 to
     // 180 a turn that never stops (the jump lands on the same direction)
     if (shape == SHAPE_SAW) return ph;
+    // From at the start, settling towards To (most of the way by a third of the period), then
+    // straight back: a beat pulse over one beat (the same in LaserBoks)
+    if (shape == SHAPE_PULSE) return (1 - expf(-4 * ph)) / (1 - expf(-4.f));
     if (shape == SHAPE_BOUNCE) return ph < 0.5f ? bounceOut(2 * ph) : 1 - bounceOut(2 * ph - 1);
     const float x = ph < 0.5f ? 2 * ph : 2 - 2 * ph;  // there, then back
     switch (shape) {

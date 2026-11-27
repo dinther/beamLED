@@ -534,7 +534,7 @@ function applyFolds(app) {
 }
 
 // ---- Motions: the same shapes as the board (store.cpp, motionShape)
-const SHAPES = ['Sine', 'Linear', 'Ease in-out', 'Hold at ends', 'Overshoot', 'Bounce', 'Random slide', 'Min max', 'Random jump', 'Sawtooth'];
+const SHAPES = ['Sine', 'Linear', 'Ease in-out', 'Hold at ends', 'Overshoot', 'Bounce', 'Random slide', 'Min max', 'Random jump', 'Sawtooth', 'Pulse'];
 // Random's value for half-cycle n of motion m: the board's hash (store.cpp, randomAt)
 function randomAt(n, m) {
   let x = (Math.imul(n >>> 0, 2654435761) + Math.imul(m, 40503) + 12345) >>> 0;
@@ -548,6 +548,7 @@ function motionShape(s, ph, cycle = 0, m = 0) {
   const easeIO = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
   if (s == 7) return ph < 0.5 ? 0 : 1;
   if (s == 9) return ph;  // Sawtooth: From to To, then straight back
+  if (s == 10) return (1 - Math.exp(-4 * ph)) / (1 - Math.exp(-4));  // Pulse: From at once, settling to To
   if (s == 8) return randomAt((cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, m);
   if (s == 6) {
     const n = (cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, u = ph < 0.5 ? ph * 2 : ph * 2 - 1;
@@ -1327,7 +1328,7 @@ const H = {
   save: 'Store this preset as it plays now. Unsaved changes play but are lost on a power cut.',
   revert: 'Back to the saved preset.',
   motion: 'Moves one slider between From and To by itself. The slider shows ↔. Up to three per preset.',
-  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn).',
+  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn). Pulse: From at once, settling to To, then again: a beat pulse over 1 beat.',
   periodIn: 'Seconds, or beats (on the beat grid, at From on the bar).',
   periodBeats: 'Beats for one there-and-back (Sawtooth: one run); 4 = one bar.',
   periodSec: 'Seconds for one there-and-back (Sawtooth: one run).',

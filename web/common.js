@@ -407,7 +407,7 @@ function applyFolds(app) {
 }
 
 // ---- Motions: the same shapes as the board (store.cpp, motionShape)
-const SHAPES = ['Sine', 'Linear', 'Ease in-out', 'Hold at ends', 'Overshoot', 'Bounce', 'Random slide', 'Min max', 'Random jump', 'Sawtooth'];
+const SHAPES = ['Sine', 'Linear', 'Ease in-out', 'Hold at ends', 'Overshoot', 'Bounce', 'Random slide', 'Min max', 'Random jump', 'Sawtooth', 'Pulse'];
 // Random's value for half-cycle n of motion m: the board's hash (store.cpp, randomAt)
 function randomAt(n, m) {
   let x = (Math.imul(n >>> 0, 2654435761) + Math.imul(m, 40503) + 12345) >>> 0;
@@ -421,6 +421,7 @@ function motionShape(s, ph, cycle = 0, m = 0) {
   const easeIO = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
   if (s == 7) return ph < 0.5 ? 0 : 1;
   if (s == 9) return ph;  // Sawtooth: From to To, then straight back
+  if (s == 10) return (1 - Math.exp(-4 * ph)) / (1 - Math.exp(-4));  // Pulse: From at once, settling to To
   if (s == 8) return randomAt((cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, m);
   if (s == 6) {
     const n = (cycle * 2 + (ph < 0.5 ? 0 : 1)) >>> 0, u = ph < 0.5 ? ph * 2 : ph * 2 - 1;

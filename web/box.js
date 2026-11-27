@@ -158,7 +158,7 @@ const H = {
   save: 'Store this preset as it plays now. Unsaved changes play but are lost on a power cut.',
   revert: 'Back to the saved preset.',
   motion: 'Moves one slider between From and To by itself. The slider shows ↔. Up to three per preset.',
-  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn).',
+  shape: 'Sine: smooth. Linear: steady, sharp turns. Ease in-out: slow at the ends. Hold at ends: rests at each end. Overshoot: a little past each end. Bounce. Random slide: glides to random values. Min max: From, then To, no transition. Random jump: jumps to random values. Sawtooth: From to To, then straight back (Angle −180 to 180: endless turn). Pulse: From at once, settling to To, then again: a beat pulse over 1 beat.',
   periodIn: 'Seconds, or beats (on the beat grid, at From on the bar).',
   periodBeats: 'Beats for one there-and-back (Sawtooth: one run); 4 = one bar.',
   periodSec: 'Seconds for one there-and-back (Sawtooth: one run).',
