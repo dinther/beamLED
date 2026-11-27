@@ -393,7 +393,13 @@ static void renderFrame(float dt) {
     }
     // The Sparkle overlay, the same over every preset (not on the Sparkle effect itself)
     const SparkleSettings& sk = sparkleSettings;
-    if (!e.ownSparkle && sk.amount > 0) {
+    // While the director chooses the looks, it sets the sparkle: twinkles in the playing palette
+    if (!e.ownSparkle && musicPicking()) {
+        float amount, life;
+        musicSparkle(amount, life);
+        if (amount > 0.005f)
+            sparkleOverlay(leds, amount, dt, lutWrap, beat.beat, (float)beat.bpm, 0, false, 0, nullptr, life, levels.sparkle);
+    } else if (!e.ownSparkle && sk.amount > 0) {
         // Its colours: white, the playing preset's palette, or another palette (its table on the
         // heap, rebuilt only when that palette changes)
         // Through the palette: the same palette as a ramp (first colour to last), not a loop

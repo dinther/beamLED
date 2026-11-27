@@ -253,6 +253,24 @@ int musicPick(int current) {
     return cand[k] != current ? cand[k] : -1;
 }
 
+// ---------------------------------------------------------------- sparkle
+
+void musicSparkle(float& amount, float& life) {
+    static const float BASE[5] = {0.f, 0.15f, 0.05f, 0.f, 0.1f};  // none, breakdown, bass break, groove, full
+    static const float LIFE[5] = {1.2f, 2.5f, 1.5f, 0.8f, 0.6f};
+    const uint8_t sec = musicBlock()[10] & 7;
+    const int s = sec <= 4 ? sec : 0;
+    const float g = fminf(1.f, musicSettings.depth);
+    float a = BASE[s];
+    a += 0.5f * musicBuild();                 // rising into the drop
+    a += 0.35f * musicDrum(2);                // a spray on each hat
+    if (musicFlash() > 0) a = fmaxf(a, 0.9f * musicFlash());  // the drop's burst
+    // Only where the director lets the LEDs play
+    a *= musicRoleLevel(MUSIC_GROUP_LED) > 0 ? 1.f : 0.f;
+    amount = fminf(1.f, a * g);
+    life = musicBuild() > 0 || musicFlash() > 0 ? 0.5f : LIFE[s];
+}
+
 // ---------------------------------------------------------------- the drop's flash
 
 void musicFlashLeds(CRGB* leds, int n) {

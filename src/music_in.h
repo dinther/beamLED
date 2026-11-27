@@ -36,3 +36,7 @@ uint32_t musicDriven(int& effect, float* out);  // out: MAXP values
 int musicPick(int current);
 int musicPickedFrom();               // how many presets the last pick had to choose from
 void musicFlashLeds(CRGB* leds, int n);  // a drop's white flash on top of the rendered frame
+// The Sparkle overlay while the director chooses the looks (musicPicking): how much (0..1) and how
+// long a twinkle lasts (s). Gentle in breakdowns, more in full sections, rising through a build, a
+// burst on a drop, a spray on each hat. Twinkles in the playing palette (the director's scheme).
+void musicSparkle(float& amount, float& life);
