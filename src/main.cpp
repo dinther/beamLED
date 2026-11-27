@@ -334,10 +334,8 @@ static void renderFrame(float dt) {
         if (mo.inBeats == 2) {  // by the music: the source (beatsExp) from From to To, no shape
             ph = musicSource(mo.beatsExp, beat.beat);
             motionNow[m] = ph;  // the raw signal, for the page
-            {   // the part of the signal between its marks (Phase, Seconds) onto From .. To
-                const float lo = mo.phase, hi = mo.seconds <= 1 ? mo.seconds : 1;
-                ph = hi > lo + 1e-4f ? constrain((ph - lo) / (hi - lo), 0.f, 1.f) : (ph >= lo ? 1.f : 0.f);
-            }
+            // source range (Phase .. Seconds; above 1 = 1), filter, curve, toggle (in the shape byte)
+            ph = musicMap(m, ph, mo.shape, mo.phase, mo.seconds <= 1 ? mo.seconds : 1, dt);
             motionCycle[m] = 0;
             animated |= 1u << (mo.target - 1);
             linked |= 1u << (mo.target - 1);

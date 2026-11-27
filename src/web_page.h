@@ -709,8 +709,8 @@ function motionEditor(p, ef, mo, m) {
   const d = viewOf(p, mo.target - 1), fmt = v => v.toFixed(decimals(d.step));  // shown as the slider is
   const pic = h('div');
   const repaint = () => pic.replaceChildren(curve(mo));
-  box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   const byMusic = mo.music != null && mo.music >= 0;
+  if (!byMusic) box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
     if (v == 2) { mo.music = 0; mo.phase = 0; mo.seconds = 1; send({music: 0, phase: 0, seconds: 1}); }  // the whole signal to start
     else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
@@ -721,53 +721,76 @@ function motionEditor(p, ef, mo, m) {
   const secRow = slider('Period (s)', 0.5, 120, 0.5, mo.seconds, v => v.toFixed(1), v => { mo.seconds = v; throttle('ms' + m, () => send({seconds: v})); }, H.periodSec);
   const beats = [1, 2, 4, 8, 16, 32, 64].map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
   const beatRow = select('Period (beats)', beats, mo.beatsExp, v => { mo.beatsExp = v; send({beatsExp: v}); }, H.periodBeats);
-  if (byMusic) { off(secRow, 'Period in is Music.'); off(beatRow, 'Period in is Music.'); }
-  else off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
+  if (byMusic) {  // mapped as MadMapper maps a signal: source range, target range, toggle, filter, curve
+    musicMapping(box, mo, m, d, send);
+    return box;
+  }
+  off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
   box.append(secRow, beatRow);
   box.append(slider('From', d.min, d.max, d.step, mo.from * d.k, fmt, u => { const v = u / d.k; mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from, null, d.log));
   box.append(slider('To', d.min, d.max, d.step, mo.to * d.k, fmt, u => { const v = u / d.k; mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to, null, d.log));
-  if (byMusic) {  // the part of the signal that maps onto From .. To: two marks, the signal live
-    box.append(signalRow(mo, m, send));
-    return box;
-  }
   box.append(slider('Phase', 0, 1, 0.01, mo.phase, v => v.toFixed(2), v => { mo.phase = v; repaint(); throttle('mp' + m, () => send({phase: v})); }, H.phase));
   repaint();
   box.append(tip(pic, H.shape));
   return box;
 }
-// A music Animation's signal range: the source's 0..1 as a strip, its value now as a white line,
-// and two marks (low in Phase, high in Seconds; above 1 = 1). Below the low mark the slider sits at
-// From, above the high one at To: drawing them in around where the line moves amplifies it
+// A music Animation's mapping, as MadMapper maps a signal:
+//   Source range: the signal 0..1 (its value now as a white line), two marks: the part that counts
+//                 (low in Phase, high in Seconds; above 1 = 1)
+//   Target range: the slider's own range, two marks: where the slider goes (From .. To; they may
+//                 cross: the slider then moves the other way)
+//   Toggle, Filter, Curve: in the shape byte (the firmware packs them; see music_block.h)
 const signalLines = [];
-function signalRow(mo, m, send) {
-  const lo = () => mo.phase || 0, hi = () => (mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1);
+function rangeRow(label, lo, hi, a, b, fmt, onChange, help, live) {
   const strip = h('div', {className: 'sig'});
   const band = h('div', {className: 'band'}), now = h('div', {className: 'now'});
   const mk = [h('span', {className: 'mk', textContent: '\u25b2'}), h('span', {className: 'mk', textContent: '\u25b2'})];
+  const v = [a, b];
+  const ends = [h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'}),
+                h('input', {type: 'number', step: 'any', style: 'width:5.5em;flex:0 0 auto'})];
+  const frac = x => (x - lo) / (hi - lo);
   const place = () => {
-    band.style.left = lo() * 100 + '%'; band.style.width = Math.max(0, hi() - lo()) * 100 + '%';
-    mk[0].style.left = lo() * 100 + '%'; mk[1].style.left = hi() * 100 + '%';
-    mk[0].title = 'Signal low: ' + lo().toFixed(2) + ' (at or below: From)';
-    mk[1].title = 'Signal high: ' + hi().toFixed(2) + ' (at or above: To)';
+    const f0 = Math.min(1, Math.max(0, frac(v[0]))), f1 = Math.min(1, Math.max(0, frac(v[1])));
+    band.style.left = Math.min(f0, f1) * 100 + '%'; band.style.width = Math.abs(f1 - f0) * 100 + '%';
+    mk[0].style.left = f0 * 100 + '%'; mk[1].style.left = f1 * 100 + '%';
+    ends[0].value = fmt(v[0]); ends[1].value = fmt(v[1]);
   };
   mk.forEach((x, k) => {
     x.onpointerdown = ev => {
       x.setPointerCapture(ev.pointerId);
       x.onpointermove = e2 => {
-        const b = strip.getBoundingClientRect();
-        let v = Math.round(Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width)) * 100) / 100;
-        if (k == 0) mo.phase = Math.min(v, hi() - 0.01); else mo.seconds = Math.max(v, lo() + 0.01);
+        const r = strip.getBoundingClientRect();
+        const f = Math.min(1, Math.max(0, (e2.clientX - r.left) / r.width));
+        v[k] = +fmt(lo + f * (hi - lo));
         place();
       };
-      x.onpointerup = () => { x.onpointermove = x.onpointerup = null; send({phase: lo(), seconds: hi()}); };
+      x.onpointerup = () => { x.onpointermove = x.onpointerup = null; onChange(v[0], v[1]); };
       ev.preventDefault();
     };
   });
-  strip.ondblclick = () => { mo.phase = 0; mo.seconds = 1; place(); send({phase: 0, seconds: 1}); };
+  ends.forEach((e, k) => e.onchange = () => {
+    const x = +e.value;
+    if (isFinite(x)) { v[k] = Math.min(hi, Math.max(lo, x)); place(); onChange(v[0], v[1]); }
+  });
+  strip.ondblclick = () => { v[0] = lo; v[1] = hi; place(); onChange(v[0], v[1]); };
   strip.append(band, now, ...mk);
-  signalLines[m] = now;
+  if (live) live(now);
   place();
-  return tip(h('div', {className: 'row'}, h('label', {textContent: 'Signal'}), strip), H.signal);
+  return tip(h('div', {className: 'row'}, h('label', {textContent: label}), ends[0], strip, ends[1]), help);
+}
+function musicMapping(box, mo, m, d, send) {
+  const hiOf = () => (mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1);
+  box.append(rangeRow('Source range', 0, 1, mo.phase || 0, hiOf(), x => (+x).toFixed(2),
+    (a, b) => { mo.phase = a; mo.seconds = b; send({phase: a, seconds: b}); }, H.sourceRange, now => signalLines[m] = now));
+  const k = d.k || 1, f = x => (+x).toFixed(decimals(d.step));
+  box.append(rangeRow('Target range', d.min, d.max, mo.from * k, mo.to * k, f,
+    (a, b) => { mo.from = a / k; mo.to = b / k; send({from: mo.from, to: mo.to}); }, H.targetRange));
+  const tog = h('input', {type: 'checkbox', checked: !!mo.toggle});
+  tog.onchange = () => { mo.toggle = tog.checked; send({toggle: tog.checked}); };
+  box.append(field('Toggle', tog, H.mapToggle));
+  box.append(select('Filter', ['Off', 'Smooth', 'Slow', 'Peak hold'], mo.filter || 0, v => { mo.filter = v; send({filter: v}); }, H.mapFilter));
+  box.append(slider('Curve', -4, 3.75, 0.25, (mo.curve || 0) / 4, v => (v > 0 ? '+' : '') + v.toFixed(2),
+    v => { mo.curve = Math.round(v * 4); throttle('mc' + m, () => send({curve: mo.curve})); }, H.mapCurve));
 }
 // The moved sliders follow their motions on screen: the board pushes each motion's phase and rate
 // once a second with the status, and the page carries it on between pushes
@@ -786,7 +809,9 @@ function animateMotions() {
       const d = ef.params[mo.target - 1];
       const lo = mo.phase || 0, hi = mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1;
       if (signalLines[m] && signalLines[m].isConnected) signalLines[m].style.left = Math.min(1, Math.max(0, clock[0])) * 100 + '%';
-      const f = hi > lo + 1e-4 ? Math.min(1, Math.max(0, (clock[0] - lo) / (hi - lo))) : (clock[0] >= lo ? 1 : 0);
+      let f = hi > lo + 1e-4 ? Math.min(1, Math.max(0, (clock[0] - lo) / (hi - lo))) : (clock[0] >= lo ? 1 : 0);
+      if (mo.curve) f = Math.pow(f, Math.pow(2, mo.curve / 4));
+      if (mo.toggle) f = f >= 0.5 ? 1 : 0;
       const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
       s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k) + ' \u266a'; return;
     }
@@ -1484,7 +1509,11 @@ const H = {
   link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
   music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
   musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
-  signal: 'The part of the music signal that moves the slider from From to To. The white line: the signal now. Drag the two marks in around where it moves: below the low mark the slider stays at From, above the high one at To, so a signal that only wanders a little still moves the slider all the way (amplified). Double-click: the whole range.',
+  sourceRange: 'The part of the music signal that counts (0..1; the white line: the signal now). Drag the marks in around where it moves: the slider then goes the whole Target range for a signal that only wanders a little (amplified). Double-click: all of it.',
+  targetRange: 'Where the slider goes: from the left mark (signal at the low end of its range) to the right one (signal at the top). Cross them to move the slider the other way. Double-click: the whole slider.',
+  mapToggle: 'The slider jumps between the two ends of the Target range, at the middle of the Source range: for on/off things.',
+  mapFilter: 'Smooth (~0.15 s) and Slow (~0.8 s) take the edge off a jumpy signal; Peak hold jumps up at once and falls back slowly (~0.5 s): good for kicks.',
+  mapCurve: '0: straight. Above 0: slow at first, fast near the top (only big signals do much). Below 0: fast at first, then slow (small signals already do a lot).',
   musicKeepOn: 'Enabled: the LEDs stay on whatever the director says (it normally decides who plays when: off, ambient, support, lead, e.g. the laser off in breakdowns), to try a preset with the music. Disabled: the director decides. Saved.',
   musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
   musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',

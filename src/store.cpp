@@ -465,7 +465,7 @@ bool storeLoad() {
     orderWritten = ok && !reorder && !percent && !centres;
     for (int i = 0; i < presetCount; i++)
         for (Motion& mo : presetMotion[i]) {
-            if (mo.target > EFFECTS[presets[i].effect].n || mo.shape >= NUM_SHAPES) mo = MOTION_OFF;
+            if (mo.target > EFFECTS[presets[i].effect].n || (mo.inBeats != 2 && mo.shape >= NUM_SHAPES)) mo = MOTION_OFF;
             if (mo.inBeats > 2) mo.inBeats = 1;  // 2: by the music (beatsExp = its source)
             if (mo.beatsExp > 6) mo.beatsExp = 3;
             if (!(mo.seconds >= (mo.inBeats == 2 ? 0.f : 0.25f) && mo.seconds <= 600)) mo.seconds = 8;  // music: the high mark
