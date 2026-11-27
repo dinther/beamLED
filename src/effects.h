@@ -60,7 +60,12 @@ extern const int NUM_EFFECTS;
 enum ParamRole : uint8_t { ROLE_NONE, ROLE_SPEED, ROLE_SIZE, ROLE_COUNT, ROLE_CONTRAST, ROLE_SOFTNESS,
                            ROLE_BACKGROUND, ROLE_DIRECTION, ROLE_POSITION, ROLE_COLOUR };
 ParamRole effectsParamRole(int e, int j);
-const char* effectsRoles(int e);  // one letter per slider (s z n c k b d p o, . = none)
+const char* effectsRoles(int e);
+// What kind of look an effect gives, for the music's choice: calm (breakdowns, vocals without
+// kick), flowing (bass breaks, grooves with vocals), beat (grooves, full sections), build (into a
+// drop), hit (one bar on a drop or stop). Bits; an effect may have more than one.
+enum : uint8_t { CHAR_CALM = 1, CHAR_FLOWING = 2, CHAR_BEAT = 4, CHAR_BUILD = 8, CHAR_HIT = 16 };
+uint8_t effectsCharacter(int e);  // one letter per slider (s z n c k b d p o, . = none)
 // Presets and backups saved before 2026-11-19 hold an effect's sliders in its old order: these
 // move them to the order of EFFECTS (and back), or one old slider number to its number now
 void effectsParamsFromOldOrder(int e, float* p);

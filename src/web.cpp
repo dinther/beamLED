@@ -277,6 +277,8 @@ static void statusJson(JsonObject o) {
     m["following"] = musicClockActive();
     m["packets"] = musicPackets();
     m["depth"] = musicSettings.depth;
+    m["pick"] = musicSettings.pick != 0;
+    m["picking"] = musicPicking();
     m["intensity"] = roundf(musicIntensity() * 100) / 100;
     // The sliders the music moves, as they are now (null: as the preset has them), for the page
     {
@@ -723,6 +725,7 @@ static void handleMusic() {
     if (d["universe"].is<int>()) musicSettings.universe = constrain(d["universe"].as<int>(), 1, 63999);
     if (d["address"].is<int>()) musicSettings.address = constrain(d["address"].as<int>(), 1, 512 - MUSIC_CHANNELS + 1);
     if (d["depth"].is<float>()) musicSettings.depth = constrain(d["depth"].as<float>(), 0.f, 3.f);
+    if (d["pick"].is<bool>()) musicSettings.pick = d["pick"].as<bool>() ? 1 : 0;
     musicSave();
     webChanged();
     handleStatus();
@@ -822,6 +825,7 @@ static void handleBackup() {
     mu["universe"] = musicSettings.universe;
     mu["address"] = musicSettings.address;
     mu["depth"] = musicSettings.depth;
+    mu["pick"] = musicSettings.pick != 0;
     JsonObject a = d["auto"].to<JsonObject>();
     a["enabled"] = autoSettings.enabled != 0;
     a["inBars"] = autoSettings.inBars != 0;
@@ -973,6 +977,7 @@ static void settingsApply(JsonDocument& d) {
         musicSettings.universe = constrain(mu["universe"] | 100, 1, 63999);
         musicSettings.address = constrain(mu["address"] | 1, 1, 512 - MUSIC_CHANNELS + 1);
         musicSettings.depth = constrain(mu["depth"] | 1.f, 0.f, 3.f);
+        musicSettings.pick = (mu["pick"] | false) ? 1 : 0;
         musicSave();
     }
     JsonObject a = d["auto"];

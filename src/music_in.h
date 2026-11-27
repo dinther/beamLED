@@ -22,6 +22,8 @@ struct MusicSettings {
     uint16_t address = 1;   // the block's start address, 1..512 - 16
     float depth = 1;        // how far the music moves the sliders: 0 = not at all, 1 = normal, up to 3
                             // (added later: a 6-byte save loads it as 1)
+    uint8_t pick = 0;       // the music picks the look: on each new section, build or phrase, a
+                            // preset (one In Auto) whose effect has the section's character
 };
 extern MusicSettings musicSettings;
 
@@ -46,6 +48,10 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float 
 // For the page: the sliders the last frame moved (bit j = slider j) and their values, in the
 // sliders' units; effect: which effect they belong to
 uint32_t musicDriven(int& effect, float* out);  // out: MAXP values
+// Once a frame: the preset the music wants now (a cut on the bar line), or -1 to leave it. Only
+// while picking is on and a fresh block with an analysis and a valid clock comes in.
+int musicPick(int current);
+bool musicPicking();          // the music is choosing the looks (Auto waits)
 uint32_t musicPackets();      // blocks taken in since power-up
 uint32_t musicSource();       // the sender's IPv4 address (as IPAddress's uint32), 0 before any
 String musicStatusText();     // one line for the page

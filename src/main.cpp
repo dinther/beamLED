@@ -61,6 +61,7 @@ void engineLock() {
 void engineUnlock() { xSemaphoreGiveRecursive(engineMutex); }
 
 static bool pendingByAuto = false;  // the change under way is Auto's: not one to remember
+static bool pendingCut = false;     // the change under way is a cut (the music's, on the bar line)
 
 static void activate(int i) {
     settings.current = i;
@@ -113,6 +114,13 @@ bool engineMovePreset(int from, int to) {
     settings.current = moved(settings.current);
     if (pending >= 0) pending = moved(pending);
     return true;
+}
+
+// The music's pick: a cut, and not remembered for a power cut (as Auto's)
+static void selectByMusic(int i) {
+    engineSelect(i);
+    pendingByAuto = true;
+    pendingCut = true;
 }
 
 void engineSetOn(bool on) { isOn = on; }
@@ -210,13 +218,14 @@ void engineLayoutChanged() {
 
 // Preset switch: out and in over Switch fade (beats, half each way), at the tempo now; 0 = a cut
 static void updateFade(float dt) {
-    const float half = switchFadeBeats * 30.f / fmaxf((float)beat.bpm, 20.f);  // s each way
+    const float half = pendingCut ? 0.f : switchFadeBeats * 30.f / fmaxf((float)beat.bpm, 20.f);  // s each way
     if (pending >= 0) {
         level -= half > 0 ? dt / half : 1.f;
         if (level > 0) return;
         level = 0;
         activate(pending);
         pending = -1;
+        pendingCut = false;
         fadingIn = true;
         dt = 0;  // the first frame of the new preset starts from black (or full, with a cut)
     }
@@ -509,7 +518,13 @@ void loop() {
         EngineLock lock;  // the web API waits for the frame, not the other way round
         updateLink();
         musicClock(beat, dt, linkSettings.latencyMs);  // the director's beat, while its clock is valid
-        updateAuto(dt);
+        if (musicPicking()) {  // the music chooses the looks; Auto waits
+            const int want = isOn ? musicPick(pending >= 0 ? pending : settings.current) : -1;
+            if (want >= 0) selectByMusic(want);
+        } else {
+            musicPick(-1);  // starts afresh next time
+            updateAuto(dt);
+        }
         updateFade(dt);
         t0 = micros();
         if (netOtaActive()) return;  // keep the network free for the update

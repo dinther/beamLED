@@ -9,6 +9,7 @@
 #include "effects.h"
 #include "link_clock.h"  // BeatTime
 #include "net.h"
+#include "store.h"
 
 MusicSettings musicSettings;
 
@@ -34,13 +35,14 @@ void musicLoad() {
     Preferences p;
     p.begin("beamled", true);
     const size_t len = p.isKey("music") ? p.getBytesLength("music") : 0;
-    if (len == sizeof(musicSettings) || len == 6)  // 6: from before depth
+    if (len == sizeof(musicSettings) || len == 6 || len == 12)  // 6: before depth, 12: before pick
         p.getBytes("music", &musicSettings, len);
     p.end();
     musicSettings.enabled = musicSettings.enabled ? 1 : 0;
     musicSettings.universe = constrain(musicSettings.universe, 1, 63999);
     musicSettings.address = constrain(musicSettings.address, 1, 512 - MUSIC_CHANNELS + 1);
     if (!(musicSettings.depth >= 0 && musicSettings.depth <= 3)) musicSettings.depth = 1;
+    musicSettings.pick = musicSettings.pick ? 1 : 0;
 }
 
 void musicSave() {
@@ -228,6 +230,72 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, float 
     drivenMask = mask;
 }
 
+// ---------------------------------------------------------------- the look
+
+static uint8_t wantChar = 0;  // the character the music asks for now (0: not picking)
+static int pickedFrom = -1;   // how many presets had it (for the status)
+static uint32_t lastKey = 0xFFFFFFFF;
+
+static const char* charName(uint8_t c) {
+    switch (c) {
+        case CHAR_CALM: return "calm";
+        case CHAR_FLOWING: return "flowing";
+        case CHAR_BEAT: return "beat";
+        case CHAR_BUILD: return "build";
+        case CHAR_HIT: return "hit";
+        default: return "-";
+    }
+}
+
+bool musicPicking() {
+    return musicSettings.enabled && musicSettings.pick && musicFresh() && (block[10] & 0x80) &&
+           (block[9] & CLOCK_VALID);
+}
+
+int musicPick(int current) {
+    if (!musicPicking()) {
+        wantChar = 0;
+        lastKey = 0xFFFFFFFF;
+        return -1;
+    }
+    // The section's character; a build overrides it while it rises
+    const uint8_t sec = block[10] & 7;
+    const bool vocals = block[10] & 0x08, build = block[12] > 0;
+    const uint8_t c = build ? CHAR_BUILD
+                    : sec == 1 ? CHAR_CALM
+                    : sec == 2 ? CHAR_FLOWING
+                    : sec == 3 ? (vocals ? CHAR_FLOWING : CHAR_BEAT)
+                    : sec == 4 ? CHAR_BEAT
+                    : CHAR_FLOWING;
+    wantChar = c;
+    // A new pick only on a new character or a new phrase (the seed, channel 6)
+    const uint32_t key = (uint32_t)c << 8 | block[5];
+    if (key == lastKey) return -1;
+    lastKey = key;
+    // The presets (In Auto) with that character; none: the nearest character that has some
+    static const uint8_t NEAR[][3] = {
+        {CHAR_CALM, CHAR_FLOWING, CHAR_BEAT}, {CHAR_FLOWING, CHAR_CALM, CHAR_BEAT},
+        {CHAR_BEAT, CHAR_FLOWING, CHAR_BUILD}, {CHAR_BUILD, CHAR_BEAT, CHAR_FLOWING},
+    };
+    int cand[MAX_PRESETS], n = 0;
+    for (const auto& row : NEAR) {
+        if (row[0] != c) continue;
+        for (uint8_t want : row) {
+            for (int i = 0; i < presetCount; i++)
+                if (presetInAuto(i) && (effectsCharacter(presets[i].effect) & want)) cand[n++] = i;
+            if (n) break;
+        }
+    }
+    pickedFrom = n;
+    if (!n) return -1;
+    // The seed picks, so every play of a track looks the same and every box agrees; a new
+    // phrase gets another preset when there is one
+    const uint32_t h = (uint32_t)block[5] * 2654435761u ^ (uint32_t)c * 40503u;
+    int k = (int)(h % (uint32_t)n);
+    if (cand[k] == current && n > 1) k = (k + 1) % n;
+    return cand[k] != current ? cand[k] : -1;
+}
+
 String musicStatusText() {
     if (!musicSettings.enabled) return "Disabled";
     String s = "sACN universe " + String(musicSettings.universe) + ", address " + String(musicSettings.address);
@@ -237,6 +305,7 @@ String musicStatusText() {
     s += " · from " + IPAddress(source).toString();
     s += active ? " · following, " + String(60.0 + block[0] / 2.0, 1) + " BPM" : " · clock not valid (own beat)";
     if (block[10] & 0x80) s += " · intensity " + String((int)roundf(intensity * 100)) + "%";
+    if (wantChar) s += " · look: " + String(charName(wantChar)) + " (" + String(pickedFrom) + " presets)";
     else s += " · no audio analysis";
     return s;
 }
