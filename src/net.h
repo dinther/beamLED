@@ -2,6 +2,7 @@
 // - Ethernet with DHCP. No answer within 10 s: fall back to a fixed address (default
 //   192.168.0.10/24, the pixel controller's subnet; empty = automatic 169.254.x.x from the MAC). A DHCP
 //   server that shows up within 2 minutes still wins; after that the address is held.
+//   With fixedIp set, that address is used at once and DHCP is never asked.
 // - http://<name>.local (mDNS), firmware updates over the network (ArduinoOTA).
 // - WiFi only when the board is otherwise unreachable:
 //     cable unplugged      -> join the backup WiFi network, else a hotspot named after the
@@ -17,6 +18,7 @@
 struct NetSettings {
     String name;          // hostname, mDNS name, hotspot name
     IPAddress fallbackIp; // 0.0.0.0 = automatic 169.254.x.x
+    bool fixedIp;         // always use fallbackIp, even with a DHCP server present
     String apPass;        // hotspot password, empty = open (8+ characters otherwise)
 };
 

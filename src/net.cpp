@@ -67,6 +67,7 @@ void netLoad() {
     netSettings.name = sanitizeName(prefs.getString("name", DEFAULT_NAME));
     const IPAddress def(cfg::ETH_IP[0], cfg::ETH_IP[1], cfg::ETH_IP[2], cfg::ETH_IP[3]);
     netSettings.fallbackIp = IPAddress(prefs.getUInt("fallback", (uint32_t)def));
+    netSettings.fixedIp = prefs.getBool("fixed", false);
     netSettings.apPass = prefs.getString("appass", "");
     prefs.end();
 }
@@ -77,6 +78,7 @@ void netSave() {
     prefs.begin("net", false);
     prefs.putString("name", netSettings.name);
     prefs.putUInt("fallback", (uint32_t)netSettings.fallbackIp);
+    prefs.putBool("fixed", netSettings.fixedIp);
     prefs.putString("appass", netSettings.apPass);
     prefs.end();
 }
@@ -112,7 +114,8 @@ static void onNetworkEvent(WiFiEvent_t event) {
                           ETH.fullDuplex() ? "full" : "half");
             linkUp = true;
             linkUpAt = millis();
-            if (usingFallback) dhcpRestartRequested = true;  // may now be in a network with DHCP
+            // may now be in a network with DHCP
+            if (usingFallback && !netSettings.fixedIp) dhcpRestartRequested = true;
             break;
         case ARDUINO_EVENT_ETH_GOT_IP:
             Serial.printf("IP address: %s (DHCP)\n", ETH.localIP().toString().c_str());
@@ -156,9 +159,16 @@ static void onHotspotEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 }
 
 static void checkDhcpFallback() {
-    if (gotIp || usingFallback || !linkUp) return;
-    if (millis() - linkUpAt < DHCP_TIMEOUT_MS) return;
+    if (usingFallback || !linkUp) return;
     IPAddress ip = fallbackIp();
+    if (netSettings.fixedIp) {  // at once, also over a DHCP lease; no probing
+        ETH.config(ip, IPAddress(0, 0, 0, 0), netmaskFor(ip));
+        usingFallback = true;
+        gotIp = true;
+        Serial.printf("Fixed IP %s/%s\n", ip.toString().c_str(), netmaskFor(ip).toString().c_str());
+        return;
+    }
+    if (gotIp || millis() - linkUpAt < DHCP_TIMEOUT_MS) return;
     ETH.config(ip, IPAddress(0, 0, 0, 0), netmaskFor(ip));
     usingFallback = true;
     gotIp = true;
@@ -259,7 +269,8 @@ IPAddress netCurrentIp() { return configMode ? WiFi.softAPIP() : ETH.localIP(); 
 String netModeText() {
     if (configMode) return "config mode: hotspot only, no Art-Net (restart to run)";
     if (!linkUp) return "no cable";
-    if (usingFallback) return "Ethernet " + ETH.localIP().toString() + " (fallback)";
+    if (usingFallback)
+        return "Ethernet " + ETH.localIP().toString() + (netSettings.fixedIp ? " (fixed)" : " (fallback)");
     return gotIp ? "Ethernet " + ETH.localIP().toString() + " (DHCP)" : "Ethernet, asking DHCP";
 }
 
