@@ -242,7 +242,7 @@ function unitView(d, timing) {
   // A wide range above zero (the top 40 times the bottom or more) moves on a log scale: as fine
   // at the bottom as at the top, in proportion
   const v = {name: d.name, min: d.min, max: d.max, step: d.step, def: d.def, help: d.help, role: d.role, k: 1,
-    log: d.min > 0 && d.max >= 40 * d.min};
+    log: d.min > 0 && d.max >= 40 * d.min && d.maxPer == null};
   const m = /^(.*)\(([^)]*)\)\s*$/.exec(d.name);
   if (!m) return v;
   const u = m[2], time = timing == 0;
@@ -492,7 +492,7 @@ function presetCard() {
       v => v.toFixed(decimals(d.step)),
       u => {
         const v = u / d.k;  // kept in the box's own unit
-        p.params[j] = v; paramDeps(); markChanged(S.current);
+        p.params[j] = v; paramDeps(); topsFollow(); markChanged(S.current);
         if (BOX.sendParam) BOX.sendParam(p, j, v, d0);
         else throttle('p' + j, () => post('/api/preset', {index: S.current, params: p.params}));
       },
@@ -505,6 +505,20 @@ function presetCard() {
     rows[j] = row;
     card.append(row);
   });
+  // A slider whose top depends on another (maxPer: max / that slider's value, e.g. Drift's arc
+  // length up to 360 / arcs): its top follows, and a value above it shows at the top (the box
+  // draws it so too); the value itself stays
+  function topsFollow() {
+    ef.params.forEach((d0, j) => {
+      const s = sliders['p' + j];
+      if (d0.maxPer == null || !s) return;
+      const top = d0.max / Math.max(1, p.params[d0.maxPer]), v = Math.min(p.params[j], top);
+      s.r.max = top * s.k;
+      if (!(held && document.activeElement == s.r)) s.r.value = v * s.k;
+      s.o.textContent = s.fmt(v * s.k);
+    });
+  }
+  topsFollow();
   // Sliders that only count for one setting of another (BOX.paramDeps: greyed while it is the other way)
   paramDeps = BOX.paramDeps ? BOX.paramDeps(ef, p, rows, moved) : () => {};
   paramDeps();
