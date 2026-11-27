@@ -182,6 +182,7 @@ const H = {
   link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
   music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
   musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
+  signal: 'The part of the music signal that moves the slider from From to To. The white line: the signal now. Drag the two marks in around where it moves: below the low mark the slider stays at From, above the high one at To, so a signal that only wanders a little still moves the slider all the way (amplified). Double-click: the whole range.',
   musicKeepOn: 'Enabled: the LEDs stay on whatever the director says (it normally decides who plays when: off, ambient, support, lead, e.g. the laser off in breakdowns), to try a preset with the music. Disabled: the director decides. Saved.',
   musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
   musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',

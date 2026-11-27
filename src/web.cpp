@@ -535,7 +535,7 @@ static void handlePreset() {
             else if (mo.inBeats == 2) mo.inBeats = 0, mo.beatsExp = 3;
         }
         if (d["beatsExp"].is<int>()) mo.beatsExp = constrain(d["beatsExp"].as<int>(), 0, 6);
-        if (d["seconds"].is<float>()) mo.seconds = constrain(d["seconds"].as<float>(), 0.25f, 600.f);
+        if (d["seconds"].is<float>()) mo.seconds = constrain(d["seconds"].as<float>(), mo.inBeats == 2 ? 0.f : 0.25f, 600.f);  // music: the high mark
         if (d["phase"].is<float>()) mo.phase = constrain(d["phase"].as<float>(), 0.f, 1.f);
         if (d["from"].is<float>()) mo.from = d["from"].as<float>();
         if (d["to"].is<float>()) mo.to = d["to"].as<float>();
@@ -1031,7 +1031,7 @@ static void settingsApply(JsonDocument& d) {
                 mo.from = effectsMetresToPercent(p.effect, mo.target - 1, mo.from);
                 mo.to = effectsMetresToPercent(p.effect, mo.target - 1, mo.to);
             }
-            mo.seconds = constrain(j["seconds"] | 8.f, 0.1f, 3600.f);
+            mo.seconds = constrain(j["seconds"] | 8.f, 0.f, 3600.f);  // a music Animation: its high mark, 0..1
             mo.phase = constrain(j["phase"] | 0.f, 0.f, 1.f);
         }
         JsonArray sq = q["steps"].as<JsonArray>();  // missing in backups from before Strobe

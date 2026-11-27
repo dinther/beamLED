@@ -584,7 +584,7 @@ function motionEditor(p, ef, mo, m) {
   box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
   const byMusic = mo.music != null && mo.music >= 0;
   box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
-    if (v == 2) { mo.music = 0; send({music: 0}); }
+    if (v == 2) { mo.music = 0; mo.phase = 0; mo.seconds = 1; send({music: 0, phase: 0, seconds: 1}); }  // the whole signal to start
     else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
     draw(); }, H.periodIn));
   const srcRow = select('Music source', MUSIC_SOURCES, byMusic ? mo.music : 0, v => { mo.music = v; send({music: v}); }, H.musicSource);
@@ -598,10 +598,48 @@ function motionEditor(p, ef, mo, m) {
   box.append(secRow, beatRow);
   box.append(slider('From', d.min, d.max, d.step, mo.from * d.k, fmt, u => { const v = u / d.k; mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from, null, d.log));
   box.append(slider('To', d.min, d.max, d.step, mo.to * d.k, fmt, u => { const v = u / d.k; mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to, null, d.log));
+  if (byMusic) {  // the part of the signal that maps onto From .. To: two marks, the signal live
+    box.append(signalRow(mo, m, send));
+    return box;
+  }
   box.append(slider('Phase', 0, 1, 0.01, mo.phase, v => v.toFixed(2), v => { mo.phase = v; repaint(); throttle('mp' + m, () => send({phase: v})); }, H.phase));
   repaint();
   box.append(tip(pic, H.shape));
   return box;
+}
+// A music Animation's signal range: the source's 0..1 as a strip, its value now as a white line,
+// and two marks (low in Phase, high in Seconds; above 1 = 1). Below the low mark the slider sits at
+// From, above the high one at To: drawing them in around where the line moves amplifies it
+const signalLines = [];
+function signalRow(mo, m, send) {
+  const lo = () => mo.phase || 0, hi = () => (mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1);
+  const strip = h('div', {className: 'sig'});
+  const band = h('div', {className: 'band'}), now = h('div', {className: 'now'});
+  const mk = [h('span', {className: 'mk', textContent: '\u25b2'}), h('span', {className: 'mk', textContent: '\u25b2'})];
+  const place = () => {
+    band.style.left = lo() * 100 + '%'; band.style.width = Math.max(0, hi() - lo()) * 100 + '%';
+    mk[0].style.left = lo() * 100 + '%'; mk[1].style.left = hi() * 100 + '%';
+    mk[0].title = 'Signal low: ' + lo().toFixed(2) + ' (at or below: From)';
+    mk[1].title = 'Signal high: ' + hi().toFixed(2) + ' (at or above: To)';
+  };
+  mk.forEach((x, k) => {
+    x.onpointerdown = ev => {
+      x.setPointerCapture(ev.pointerId);
+      x.onpointermove = e2 => {
+        const b = strip.getBoundingClientRect();
+        let v = Math.round(Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width)) * 100) / 100;
+        if (k == 0) mo.phase = Math.min(v, hi() - 0.01); else mo.seconds = Math.max(v, lo() + 0.01);
+        place();
+      };
+      x.onpointerup = () => { x.onpointermove = x.onpointerup = null; send({phase: lo(), seconds: hi()}); };
+      ev.preventDefault();
+    };
+  });
+  strip.ondblclick = () => { mo.phase = 0; mo.seconds = 1; place(); send({phase: 0, seconds: 1}); };
+  strip.append(band, now, ...mk);
+  signalLines[m] = now;
+  place();
+  return tip(h('div', {className: 'row'}, h('label', {textContent: 'Signal'}), strip), H.signal);
 }
 // The moved sliders follow their motions on screen: the board pushes each motion's phase and rate
 // once a second with the status, and the page carries it on between pushes
@@ -618,7 +656,10 @@ function animateMotions() {
     const d = ef.params[mo.target - 1];
     if (mo.music != null && mo.music >= 0) {  // by the music: where its source has it now
       const d = ef.params[mo.target - 1];
-      const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * clock[0]));
+      const lo = mo.phase || 0, hi = mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1;
+      if (signalLines[m] && signalLines[m].isConnected) signalLines[m].style.left = Math.min(1, Math.max(0, clock[0])) * 100 + '%';
+      const f = hi > lo + 1e-4 ? Math.min(1, Math.max(0, (clock[0] - lo) / (hi - lo))) : (clock[0] >= lo ? 1 : 0);
+      const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
       s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k) + ' \u266a'; return;
     }
     const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on

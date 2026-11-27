@@ -468,7 +468,7 @@ bool storeLoad() {
             if (mo.target > EFFECTS[presets[i].effect].n || mo.shape >= NUM_SHAPES) mo = MOTION_OFF;
             if (mo.inBeats > 2) mo.inBeats = 1;  // 2: by the music (beatsExp = its source)
             if (mo.beatsExp > 6) mo.beatsExp = 3;
-            if (!(mo.seconds >= 0.25f && mo.seconds <= 600)) mo.seconds = 8;
+            if (!(mo.seconds >= (mo.inBeats == 2 ? 0.f : 0.25f) && mo.seconds <= 600)) mo.seconds = 8;  // music: the high mark
             if (!(mo.phase >= 0 && mo.phase <= 1)) mo.phase = 0;
             if (!isfinite(mo.from) || !isfinite(mo.to)) mo = MOTION_OFF;
         }
