@@ -316,12 +316,25 @@ static void renderFrame(float dt) {
     float pp[MAXP];
     memcpy(pp, p.p, sizeof(pp));
     uint32_t animated = 0;  // sliders with an Animation (the music leaves their position alone)
+    uint32_t linked = 0;    // sliders an Animation moves by the music (left to it)
     for (int m = 0; m < MOTIONS; m++) {
         const Motion& mo = presetMotion[settings.current][m];
         motionRate[m] = 0;
         if (!mo.target || mo.target > e.n) continue;
         float ph;
         uint32_t cycle;
+        if (mo.inBeats == 2) {  // by the music: the source (beatsExp) from From to To, no shape
+            ph = musicSource(mo.beatsExp, beat.beat);
+            motionNow[m] = ph;
+            motionCycle[m] = 0;
+            animated |= 1u << (mo.target - 1);
+            linked |= 1u << (mo.target - 1);
+            const ParamDef& d = e.params[mo.target - 1];
+            float v = constrain(mo.from + (mo.to - mo.from) * ph, d.min, d.max);
+            if (d.step >= 1) v = roundf(v);
+            pp[mo.target - 1] = v;
+            continue;
+        }
         if (mo.inBeats) {  // on the beat grid
             const double per = 1 << mo.beatsExp, x = beat.beat / per + mo.phase;
             ph = (float)(x - floor(x));
@@ -347,7 +360,7 @@ static void renderFrame(float dt) {
         pp[mo.target - 1] = v;
     }
     // The music's intensity moves speed, contrast and background (on top of the Animations)
-    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0, animated);
+    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0, animated, linked);
     effectsToUnits(e, pp);  // lengths and speeds from % of the layout's shorter side to its units
     Ctx c{pp, edt, effState, lutWrap, lutLin, leds, beat.beat, (float)beat.bpm, cycleBeats, y.reverse != 0,
           presetSteps[settings.current].lane, levels.effect / 255.f};
@@ -485,6 +498,7 @@ void setup() {
     if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
     musicLoad("beamled");
+    musicLimitsLoad();
     effectsInit();
     netBegin(config);
     artnet.begin();

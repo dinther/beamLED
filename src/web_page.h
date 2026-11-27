@@ -285,6 +285,8 @@ const H = {
   musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicTest: 'Fires a drop or a stop now, as the music would, to see it. Needs the music playing (the beat followed) from a track with an audio analysis, and Hits enabled.',
+  musicSource: 'What moves the slider: the music\u2019s intensity or build (0..1), a kick, snare or hat (1 on the hit, dying away), or through each beat or bar. From is where it sits at 0, To at 1.',
+  musicLimits: 'The range the music may move each slider of this effect in, for every preset with this effect. Empty = no limit at that end. The sliders you set by hand are not limited.',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
@@ -638,6 +640,7 @@ function draw() {
   card.append(slider('Beat pulse', 0, 1, 0.01, p.pulse, v => v.toFixed(2),
     v => { p.pulse = v; markChanged(S.current); throttle('pulse', () => post('/api/preset', {index: S.current, pulse: v})); }, H.pulse, 'pulse'));
   motions.forEach((mo, m) => card.append(motionEditor(p, ef, mo, m)));
+  card.append(musicLimitsEditor(p.effect, ef));
   const reset = button('Reset parameters', H.reset);
   reset.onclick = () => { p.params = ef.params.map(d => d.def); p.changed = true; post('/api/preset', {index: S.current, params: p.params}); draw(); };
   const asNew = p.savedName != null;
@@ -791,6 +794,28 @@ function curve(mo) {
   const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path);
   return svg;
 }
+// Music limits for this effect: per slider, the range the music may move it in (empty = no limit)
+const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)'];
+function musicLimitsEditor(e, ef) {
+  const all = S.musicLimits || [], lim = all[e] || [];
+  const box = h('div', {className: 'motion'});
+  box.append(tip(h('div', {className: 'row'}, h('label', {textContent: 'Music limits'}),
+    h('span', {className: 'hint', textContent: 'for ' + ef.name + ', every preset with it; empty = none'})), H.musicLimits));
+  ef.params.forEach((d, j) => {
+    const pr = lim[j] || [null, null];
+    const mk = (k, ph) => {
+      const i = h('input', {type: 'number', min: d.min, max: d.max, step: d.step, placeholder: ph, value: pr[k] != null ? pr[k] : '', style: 'width: 6em'});
+      i.onchange = () => {
+        const v = i.value.trim() === '' ? null : +i.value;
+        pr[k] = v; lim[j] = pr; all[e] = lim; S.musicLimits = all;
+        post('/api/music', {limit: {effect: e, param: j, lo: pr[0], hi: pr[1]}});
+      };
+      return i;
+    };
+    box.append(tip(h('div', {className: 'row'}, h('label', {textContent: d.name}), mk(0, 'min ' + d.min), mk(1, 'max ' + d.max)), H.musicLimits));
+  });
+  return box;
+}
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});
@@ -805,11 +830,19 @@ function motionEditor(p, ef, mo, m) {
   const pic = h('div');
   const repaint = () => pic.replaceChildren(curve(mo));
   box.append(select('Shape', SHAPES, mo.shape, v => { mo.shape = v; send({shape: v}); repaint(); }, H.shape));
-  box.append(select('Period in', ['Seconds', 'Beats'], mo.inBeats ? 1 : 0, v => { mo.inBeats = v == 1; send({inBeats: mo.inBeats}); draw(); }, H.periodIn));
+  const byMusic = mo.music != null && mo.music >= 0;
+  box.append(select('Period in', ['Seconds', 'Beats', 'Music'], byMusic ? 2 : mo.inBeats ? 1 : 0, v => {
+    if (v == 2) { mo.music = 0; send({music: 0}); }
+    else { mo.music = -1; mo.inBeats = v == 1; send({music: -1, inBeats: mo.inBeats}); }
+    draw(); }, H.periodIn));
+  const srcRow = select('Music source', MUSIC_SOURCES, byMusic ? mo.music : 0, v => { mo.music = v; send({music: v}); }, H.musicSource);
+  if (!byMusic) off(srcRow, 'Period in is not Music.');
+  box.append(srcRow);
   const secRow = slider('Period (s)', 0.5, 120, 0.5, mo.seconds, v => v.toFixed(1), v => { mo.seconds = v; throttle('ms' + m, () => send({seconds: v})); }, H.periodSec);
   const beats = [1, 2, 4, 8, 16, 32, 64].map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
   const beatRow = select('Period (beats)', beats, mo.beatsExp, v => { mo.beatsExp = v; send({beatsExp: v}); }, H.periodBeats);
-  off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
+  if (byMusic) { off(secRow, 'Period in is Music.'); off(beatRow, 'Period in is Music.'); }
+  else off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
   box.append(secRow, beatRow);
   box.append(slider('From', d.min, d.max, d.step, mo.from, fmt, v => { mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from));
   box.append(slider('To', d.min, d.max, d.step, mo.to, fmt, v => { mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to));
@@ -831,6 +864,11 @@ function animateMotions() {
     const s = sliders['p' + (mo.target - 1)], clock = motionClock.m[m];
     if (!s || !clock) return;
     const d = ef.params[mo.target - 1];
+    if (mo.music != null && mo.music >= 0) {  // by the music: where its source has it now
+      const d = ef.params[mo.target - 1];
+      const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * clock[0]));
+      s.r.value = v; s.o.textContent = s.fmt(v) + ' \u266a'; return;
+    }
     const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on
     const cycle = (clock[2] || 0) + Math.floor(t);
     let v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * motionShape(mo.shape, t, cycle, m)));

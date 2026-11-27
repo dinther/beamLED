@@ -59,6 +59,7 @@ float musicIntensity();       // 0..1, smoothed over ~0.4 s; 0.5 without an anal
 float musicBuild();           // 0 outside a build, rising to 1 at the drop it leads into
 float musicLevel();           // brightness multiplier 0..1: accents, a stop's blackout, a build's rise
 float musicFlash();           // a drop's flash, 1 on the downbeat falling to 0 over one beat
+float musicDrum(int d);       // 0 kick, 1 snare, 2 hat: 1 on its hit, dying away (0 without)
 const char* musicLastHit();   // "drop", "stop" or ""
 // Who plays: the director's role for a group (channel 10 bits 0-5; MUSIC_GROUP_*): 0 off,
 // 1 ambient, 2 support, 3 lead. Lead (play as normal) without a fresh block. The level a box plays

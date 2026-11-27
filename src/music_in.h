@@ -16,7 +16,18 @@ struct EffectDef;
 // (smaller, more and wider at full; larger, fewer and narrower in a breakdown), direction and
 // position on each event (a seeded turn, a seeded spot). animated: sliders with an Animation (bit j):
 // their position is left alone, a direction still turns.
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated);
+// linked: sliders an Animation moves by the music (bit j): left to it, not driven again.
+// Every slider the music moves stays inside its Music limits (musicLimit), when set.
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked);
+// Music limits: per effect and slider, the range the music may move it in (NAN = no limit).
+// Saved under NVS key "mlim".
+void musicLimitsLoad();
+void musicLimitsSave();
+bool musicLimit(int e, int j, float& lo, float& hi);  // false: none set
+void musicSetLimit(int e, int j, float lo, float hi);  // NAN for either end = none
+// An Animation driven by the music (Period in: Music): its source, 0..1 now. beat: the board's beat.
+constexpr int MUSIC_SOURCES = 7;  // intensity, build, kick, snare, hat, beat, bar
+float musicSource(int src, double beat);
 // For the page: the sliders the last frame moved (bit j = slider j) and their values, in the
 // sliders' units; effect: which effect they belong to
 uint32_t musicDriven(int& effect, float* out);  // out: MAXP values

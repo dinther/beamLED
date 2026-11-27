@@ -244,6 +244,13 @@ float musicIntensity() { return intensity; }
 float musicBuild() { return musicAnalysed() ? block[12] / 255.f : 0.f; }
 float musicLevel() { return levelNow; }
 float musicFlash() { return flashNow; }
+
+float musicDrum(int d) {
+    static const float DECAY_S[3] = {0.14f, 0.10f, 0.05f};
+    if (d < 0 || d > 2 || !hitSeen[d] || !musicAnalysed()) return 0.f;
+    const float age = (uint32_t)(micros() - hitUs[d]) * 1e-6f;
+    return age < 1.f ? expf(-age / DECAY_S[d]) : 0.f;
+}
 const char* musicLastHit() { return lastHit; }
 
 bool musicPicking() { return musicSettings.pick && musicAnalysed() && (block[9] & CLOCK_VALID); }

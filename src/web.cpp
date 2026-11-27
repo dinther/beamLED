@@ -181,7 +181,8 @@ static void presetJson(JsonObject o, int i) {
         JsonObject m = ms.add<JsonObject>();
         m["target"] = mo.target;
         m["shape"] = mo.shape;
-        m["inBeats"] = mo.inBeats != 0;
+        m["inBeats"] = mo.inBeats == 1;
+        m["music"] = mo.inBeats == 2 ? (int)mo.beatsExp : -1;  // by the music: its source, else -1
         m["beatsExp"] = mo.beatsExp;
         m["from"] = mo.from;
         m["to"] = mo.to;
@@ -447,6 +448,18 @@ static void handleState() {
     au["fade"] = switchFadeBeats;
     sparkleJson(d["sparkle"].to<JsonObject>());
     d["maxPalettes"] = MAX_PALETTES;
+    // Music limits: per effect, per slider [lo, hi] (null = no limit at that end), or null
+    JsonArray ml = d["musicLimits"].to<JsonArray>();
+    for (int e = 0; e < NUM_EFFECTS; e++) {
+        JsonArray le = ml.add<JsonArray>();
+        for (int j = 0; j < EFFECTS[e].n; j++) {
+            float lo, hi;
+            if (!musicLimit(e, j, lo, hi)) { le.add(nullptr); continue; }
+            JsonArray pr = le.add<JsonArray>();
+            if (isnan(lo)) pr.add(nullptr); else pr.add(lo);
+            if (isnan(hi)) pr.add(nullptr); else pr.add(hi);
+        }
+    }
     d["linkLatency"] = linkSettings.latencyMs;
     sendJson(d);
     replyTail = listsTail;  // "palettes" and "presets", one at a time
@@ -501,7 +514,12 @@ static void handlePreset() {
         const EffectDef& e = EFFECTS[p.effect];
         if (d["target"].is<int>()) mo.target = constrain(d["target"].as<int>(), 0, (int)e.n);
         if (d["shape"].is<int>()) mo.shape = constrain(d["shape"].as<int>(), 0, NUM_SHAPES - 1);
-        if (d["inBeats"].is<bool>()) mo.inBeats = d["inBeats"].as<bool>();
+        if (d["inBeats"].is<bool>()) mo.inBeats = d["inBeats"].as<bool>() ? 1 : 0;
+        if (d["music"].is<int>()) {  // by the music: a source 0..MUSIC_SOURCES-1, or -1 for not
+            const int src = d["music"].as<int>();
+            if (src >= 0 && src < MUSIC_SOURCES) mo.inBeats = 2, mo.beatsExp = src;
+            else if (mo.inBeats == 2) mo.inBeats = 0, mo.beatsExp = 3;
+        }
         if (d["beatsExp"].is<int>()) mo.beatsExp = constrain(d["beatsExp"].as<int>(), 0, 6);
         if (d["seconds"].is<float>()) mo.seconds = constrain(d["seconds"].as<float>(), 0.25f, 600.f);
         if (d["phase"].is<float>()) mo.phase = constrain(d["phase"].as<float>(), 0.f, 1.f);
@@ -739,6 +757,15 @@ static void handleMusic() {
     if (d["pick"].is<bool>()) musicSettings.pick = d["pick"].as<bool>() ? 1 : 0;
     if (d["accents"].is<float>()) musicSettings.accents = constrain(d["accents"].as<float>(), 0.f, 1.f);
     if (d["hits"].is<bool>()) musicSettings.hits = d["hits"].as<bool>() ? 1 : 0;
+    if (d["limit"].is<JsonObject>()) {  // a Music limit: {effect, param, lo, hi}, null = none
+        JsonObject l = d["limit"];
+        const float lo = l["lo"].is<float>() ? l["lo"].as<float>() : NAN;
+        const float hi = l["hi"].is<float>() ? l["hi"].as<float>() : NAN;
+        musicSetLimit(l["effect"] | -1, l["param"] | -1, lo, hi);
+        musicLimitsSave();
+        handleStatus();
+        return;
+    }
     if (d["test"].is<const char*>()) {  // a hit now, to judge it: nothing to save
         musicTestHit(d["test"].as<const char*>());
         handleStatus();
@@ -964,6 +991,8 @@ static void settingsApply(JsonDocument& d) {
             mo.shape = constrain(j["shape"] | 0, 0, NUM_SHAPES - 1);
             mo.inBeats = (j["inBeats"] | false) ? 1 : 0;
             mo.beatsExp = constrain(j["beatsExp"] | 3, 0, 6);
+            const int src = j["music"] | -1;  // by the music (missing in older files)
+            if (src >= 0 && src < MUSIC_SOURCES) mo.inBeats = 2, mo.beatsExp = src;
             mo.from = j["from"] | 0.f;
             mo.to = j["to"] | 1.f;
             if (metres && mo.target) {

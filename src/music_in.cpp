@@ -1,5 +1,6 @@
 #include "music_in.h"
 
+#include <Preferences.h>
 #include <math.h>
 
 #include "effects.h"
@@ -18,6 +19,103 @@ uint32_t musicDriven(int& effect, float* out) {
     return drivenMask;
 }
 
+// ---------------------------------------------------------------- limits and sources
+
+static float* limLo = nullptr;  // [NUM_EFFECTS * MAXP], from the heap; NAN = none
+static float* limHi = nullptr;
+
+static bool limitsReady() {
+    if (limLo) return true;
+    const size_t n = (size_t)NUM_EFFECTS * MAXP;
+    limLo = (float*)malloc(n * sizeof(float));
+    limHi = (float*)malloc(n * sizeof(float));
+    if (!limLo || !limHi) {
+        free(limLo);
+        free(limHi);
+        limLo = limHi = nullptr;
+        return false;
+    }
+    for (size_t k = 0; k < n; k++) limLo[k] = limHi[k] = NAN;
+    return true;
+}
+
+// Saved as (effect, slider, lo, hi) records, so adding effects or sliders never breaks a save
+struct LimitRec {
+    uint8_t e, j, pad[2];
+    float lo, hi;
+};
+
+void musicLimitsLoad() {
+    if (!limitsReady()) return;
+    Preferences p;
+    p.begin("beamled", true);
+    const size_t len = p.isKey("mlim") ? p.getBytesLength("mlim") : 0;
+    if (len && len % sizeof(LimitRec) == 0 && len <= 256 * sizeof(LimitRec)) {
+        LimitRec* r = (LimitRec*)malloc(len);
+        if (r) {
+            p.getBytes("mlim", r, len);
+            for (size_t k = 0; k < len / sizeof(LimitRec); k++)
+                if (r[k].e < NUM_EFFECTS && r[k].j < EFFECTS[r[k].e].n) {
+                    limLo[r[k].e * MAXP + r[k].j] = r[k].lo;
+                    limHi[r[k].e * MAXP + r[k].j] = r[k].hi;
+                }
+            free(r);
+        }
+    }
+    p.end();
+}
+
+void musicLimitsSave() {
+    if (!limitsReady()) return;
+    LimitRec r[256];
+    int n = 0;
+    for (int e = 0; e < NUM_EFFECTS; e++)
+        for (int j = 0; j < EFFECTS[e].n && n < 256; j++) {
+            const float lo = limLo[e * MAXP + j], hi = limHi[e * MAXP + j];
+            if (isnan(lo) && isnan(hi)) continue;
+            r[n++] = {(uint8_t)e, (uint8_t)j, {0, 0}, lo, hi};
+        }
+    Preferences p;
+    p.begin("beamled", false);
+    if (n) p.putBytes("mlim", r, n * sizeof(LimitRec));
+    else if (p.isKey("mlim")) p.remove("mlim");
+    p.end();
+}
+
+bool musicLimit(int e, int j, float& lo, float& hi) {
+    if (!limLo || e < 0 || e >= NUM_EFFECTS || j < 0 || j >= MAXP) return false;
+    lo = limLo[e * MAXP + j];
+    hi = limHi[e * MAXP + j];
+    return !isnan(lo) || !isnan(hi);
+}
+
+void musicSetLimit(int e, int j, float lo, float hi) {
+    if (!limitsReady() || e < 0 || e >= NUM_EFFECTS || j < 0 || j >= EFFECTS[e].n) return;
+    if (!isnan(lo) && !isnan(hi) && lo > hi) std::swap(lo, hi);
+    limLo[e * MAXP + j] = lo;
+    limHi[e * MAXP + j] = hi;
+}
+
+// A value the music set, inside the slider's Music limits
+static float limited(int e, int j, float v) {
+    float lo, hi;
+    if (!musicLimit(e, j, lo, hi)) return v;
+    if (!isnan(lo) && v < lo) v = lo;
+    if (!isnan(hi) && v > hi) v = hi;
+    return v;
+}
+
+float musicSource(int src, double beat) {
+    switch (src) {
+        case 0: return musicIntensity();
+        case 1: return musicBuild();
+        case 2: case 3: case 4: return musicDrum(src - 2);
+        case 5: return (float)(beat - floor(beat));                 // through each beat
+        case 6: { const double b = beat / 4; return (float)(b - floor(b)); }  // through each bar
+        default: return 0.f;
+    }
+}
+
 // 0..1, the same for the same phrase, event and slider (every play, every box)
 static float seeded(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 2654435761u ^ b * 40503u ^ c * 2246822519u;
@@ -28,7 +126,7 @@ static float seeded(uint32_t a, uint32_t b, uint32_t c) {
 }
 
 // Structural sliders: cuts on the bar line (the section and the event count change only there)
-static void structure(int e, const EffectDef& def, float* pp, uint32_t animated, uint32_t& mask) {
+static void structure(int e, const EffectDef& def, float* pp, uint32_t animated, uint32_t linked, uint32_t& mask) {
     if (!musicAnalysed() || musicSettings.depth <= 0) return;
     const uint8_t* bl = musicBlock();
     const uint8_t sec = bl[10] & 7, seed = bl[5], events = bl[14];
@@ -40,6 +138,7 @@ static void structure(int e, const EffectDef& def, float* pp, uint32_t animated,
     const int s = sec <= 4 ? sec : 0;
     static const float TURNS[6] = {45, 90, 180, -45, -90, -135};
     for (int j = 0; j < def.n; j++) {
+        if (linked >> j & 1) continue;
         const ParamDef& d = def.params[j];
         const float span = d.max - d.min;
         float v = pp[j];
@@ -68,7 +167,7 @@ static void structure(int e, const EffectDef& def, float* pp, uint32_t animated,
                 break;
             default: continue;
         }
-        v = constrain(v, d.min, d.max);
+        v = limited(e, j, constrain(v, d.min, d.max));
         if (d.step >= 1) v = roundf(v);
         pp[j] = v;
         drivenVal[j] = v;
@@ -76,12 +175,12 @@ static void structure(int e, const EffectDef& def, float* pp, uint32_t animated,
     }
 }
 
-void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated) {
+void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32_t animated, uint32_t linked) {
     const float x = (musicIntensity() - 0.5f) * musicSettings.depth;  // -0.5 (quietest) .. 0.5 (fullest)
     const float b = musicBuild();  // 0..1 rising into the drop
     drivenEffect = e;
     uint32_t mask = 0;
-    structure(e, def, pp, animated, mask);
+    structure(e, def, pp, animated, linked, mask);
     if (fabsf(x) < 1e-4f && b <= 0) {
         drivenMask = mask;
         return;
@@ -89,6 +188,7 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32
     for (int j = 0; j < def.n; j++) {
         const ParamDef& d = def.params[j];
         const float span = d.max - d.min;
+        if (linked >> j & 1) continue;
         const ParamRole role = effectsParamRole(e, j);
         float v = pp[j];
         switch (role) {
@@ -107,6 +207,7 @@ void musicDrive(int e, const EffectDef& def, float* pp, bool beatsTiming, uint32
             pp[j] = constrain(v, d.min < 0 ? d.min * 4 : d.min, d.max > 0 ? d.max * 4 : d.max);
         else
             pp[j] = constrain(v, d.min, d.max);
+        pp[j] = limited(e, j, pp[j]);
         drivenVal[j] = pp[j];
         mask |= 1u << j;
     }
