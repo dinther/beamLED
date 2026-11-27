@@ -239,7 +239,10 @@ function throttle(k, fn) {
 //   x/s -> x/beat (x0.5)      rpm -> deg/beat (x3)    Hz -> per beat (x0.5)    s -> beats (x2)   [per second, in Tempo and Beats]
 // Animations' From and To and the music's limits on such a slider show the same unit
 function unitView(d, timing) {
-  const v = {name: d.name, min: d.min, max: d.max, step: d.step, def: d.def, help: d.help, role: d.role, k: 1};
+  // A wide range above zero (the top 40 times the bottom or more) moves on a log scale: as fine
+  // at the bottom as at the top, in proportion
+  const v = {name: d.name, min: d.min, max: d.max, step: d.step, def: d.def, help: d.help, role: d.role, k: 1,
+    log: d.min > 0 && d.max >= 40 * d.min};
   const m = /^(.*)\(([^)]*)\)\s*$/.exec(d.name);
   if (!m) return v;
   const u = m[2], time = timing == 0;
@@ -266,11 +269,15 @@ const viewOf = (p, j) => {
 // Sliders by key, so a change pushed by the board moves them in place (no redraw). k: the shown
 // value per value kept (unitView); 1 for most
 let sliders = {};
-function slider(label, min, max, step, val, fmt, onin, help, key) {
+// log: the range moves on a log scale (the input runs 0..1000; values snap to step)
+function slider(label, min, max, step, val, fmt, onin, help, key, log) {
+  const L = Math.log(max / min);
+  const pos = log ? v => Math.round(Math.log(Math.max(min, Math.min(max, v)) / min) / L * 1000) : v => v;
+  const val0 = log ? x => Math.min(max, Math.max(min, Math.round(min * Math.exp(x / 1000 * L) / step) * step)) : x => x;
   const o = h('output', {textContent: fmt(val)});
-  const r = h('input', {type: 'range', min, max, step, value: val});
-  r.oninput = () => { o.textContent = fmt(+r.value); onin(+r.value); };
-  if (key) sliders[key] = {r, o, fmt, k: 1};
+  const r = log ? h('input', {type: 'range', min: 0, max: 1000, step: 1, value: pos(val)}) : h('input', {type: 'range', min, max, step, value: val});
+  r.oninput = () => { const v = +val0(+r.value).toFixed(6); o.textContent = fmt(v); onin(v); };
+  if (key) sliders[key] = {r, o, fmt, k: 1, pos};
   return tip(h('div', {className: 'row'}, h('label', {textContent: label}), r, o), help);
 }
 function select(label, items, val, onch, help) {
@@ -465,7 +472,9 @@ function presetCard() {
     p.timing = v; post('/api/preset', {index: S.current, timing: v}); draw(); }, H.timing + (ef.cycle ? '' : ' No Beats: ' + noCycle));
   if (!ef.cycle) tRow.querySelector('option[value="2"]').disabled = true;
   card.append(tRow);
-  const beats = [1, 2, 4, 8, 16, 32, 64].map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
+  const sp = ef.params[ef.speedParam], top = sp && /\(beats/.test(sp.name) ? sp.max : 64;  // a speed in beats: up to its top
+  const beats = [1, 2, 4, 8, 16, 32, 64].filter(b => b <= top + 1e-3)
+    .map(b => b + ' beat' + (b > 1 ? 's' : '') + (b >= 4 ? ' (' + b / 4 + ' bar' + (b > 4 ? 's' : '') + ')' : ''));
   const bRow = select('Beats per ' + (ef.cycle || 'cycle'), beats, p.beatsExp, v => {
     p.beatsExp = v; post('/api/preset', {index: S.current, beatsExp: v}); }, H.beats + (ef.cycle ? ' Here a cycle is one ' + ef.cycle + '.' : ''));
   const rev = h('input', {type: 'checkbox', checked: p.reverse});
@@ -488,7 +497,7 @@ function presetCard() {
         else throttle('p' + j, () => post('/api/preset', {index: S.current, params: p.params}));
       },
       d.help + ' (' + num(d.min) + ' to ' + num(d.max) + ', default ' + num(d.def) + ')' +
-        (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j);
+        (by >= 0 ? ' Animation ' + (by + 1) + ' moves it.' : ''), 'p' + j, d.log);
     sliders['p' + j].k = d.k;
     if (by >= 0) { row.classList.add('moving'); off(row, 'Animation ' + (by + 1) + ' moves it.'); }
     else if (inBeats && j == ef.speedParam) off(row, 'Timing is Beats: Beats per ' + ef.cycle + ' sets the speed.');
@@ -631,7 +640,7 @@ function musicMarks(row, e, j, d) {
   r.replaceWith(wrap);
   wrap.append(r);
   const dk = d.k || 1;  // shown per kept (unitView)
-  const frac = v => (v - d.min) / (d.max - d.min);
+  const frac = d.log ? v => Math.log(v / d.min) / Math.log(d.max / d.min) : v => (v - d.min) / (d.max - d.min);
   const mk = k => {
     const m = h('span', {className: 'mk', textContent: '\u25b2'});
     const place = () => {
@@ -645,7 +654,7 @@ function musicMarks(row, e, j, d) {
       const move = e2 => {
         const b = wrap.getBoundingClientRect();
         let f = Math.min(1, Math.max(0, (e2.clientX - b.left) / b.width));
-        let v = d.min + f * (d.max - d.min);
+        let v = d.log ? d.min * Math.exp(f * Math.log(d.max / d.min)) : d.min + f * (d.max - d.min);
         v = Math.round(v / d.step) * d.step;
         if (k == 0 && pr[1] != null) v = Math.min(v, pr[1] * dk);
         if (k == 1 && pr[0] != null) v = Math.max(v, pr[0] * dk);
@@ -696,8 +705,8 @@ function motionEditor(p, ef, mo, m) {
   if (byMusic) { off(secRow, 'Period in is Music.'); off(beatRow, 'Period in is Music.'); }
   else off(mo.inBeats ? secRow : beatRow, 'Period in is ' + (mo.inBeats ? 'Beats.' : 'Seconds.'));
   box.append(secRow, beatRow);
-  box.append(slider('From', d.min, d.max, d.step, mo.from * d.k, fmt, u => { const v = u / d.k; mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from));
-  box.append(slider('To', d.min, d.max, d.step, mo.to * d.k, fmt, u => { const v = u / d.k; mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to));
+  box.append(slider('From', d.min, d.max, d.step, mo.from * d.k, fmt, u => { const v = u / d.k; mo.from = v; throttle('mf' + m, () => send({from: v})); }, H.from, null, d.log));
+  box.append(slider('To', d.min, d.max, d.step, mo.to * d.k, fmt, u => { const v = u / d.k; mo.to = v; throttle('mt' + m, () => send({to: v})); }, H.to, null, d.log));
   box.append(slider('Phase', 0, 1, 0.01, mo.phase, v => v.toFixed(2), v => { mo.phase = v; repaint(); throttle('mp' + m, () => send({phase: v})); }, H.phase));
   repaint();
   box.append(tip(pic, H.shape));
@@ -719,13 +728,13 @@ function animateMotions() {
     if (mo.music != null && mo.music >= 0) {  // by the music: where its source has it now
       const d = ef.params[mo.target - 1];
       const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * clock[0]));
-      s.r.value = v; s.o.textContent = s.fmt(v) + ' \u266a'; return;
+      s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k) + ' \u266a'; return;
     }
     const t = clock[0] + (performance.now() - motionClock.t) / 1000 * clock[1];  // phase, carried on
     const cycle = (clock[2] || 0) + Math.floor(t);
     let v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * motionShape(mo.shape, t, cycle, m)));
     if (d.step >= 1) v = Math.round(v);
-    s.r.value = v; s.o.textContent = s.fmt(v);
+    s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k);
   });
   // The sliders the music moves (speed, contrast, background) show where it has them, marked ♪;
   // once it lets go they go back to the preset's own value
@@ -738,23 +747,23 @@ function animateMotions() {
     const v = drive[j];
     if (v != null) {
       if (document.activeElement == s.r) return;  // being dragged: the user's hand wins
-      s.r.value = v; s.driven = true;
+      s.r.value = s.pos(v * s.k); s.driven = true;
       // The note says what moved it: the channel, its value, and the change from the preset's own
       const base = p.params[j], pct = Math.round((M.intensity || 0) * 100);
       const letter = (M.roles || '')[j];
       const role = {s: 'speed', c: 'contrast', k: 'softness', b: 'background', z: 'size', n: 'count',
                     o: 'colour', d: 'direction', p: 'position'}[letter] || 'slider';
-      const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base)
-        : s.fmt(v) + ' instead of the preset’s ' + s.fmt(base);
+      const how = role == 'speed' && base ? '×' + (v / base).toFixed(2) + ' of the preset’s ' + s.fmt(base * s.k)
+        : s.fmt(v * s.k) + ' instead of the preset’s ' + s.fmt(base * s.k);
       const why = 'zno'.includes(letter) ? 'the section (' + (M.section || '?') + ', music block channel 11) sets the ' + role
         : 'dp'.includes(letter) ? 'the last event (number ' + M.events + ', music block channel 15) sets the ' + role
         : 'intensity ' + pct + '% (music block channel 12)' + ('sck'.includes(letter) ? ' and a build' : '') + ' moves the ' + role;
       const tipText = 'Music: ' + why + ': ' + how;
       if (!s.note) { s.note = h('span', {className: 'note', textContent: ' ♪'}); }
       s.note.title = tipText;
-      s.o.textContent = s.fmt(v); s.o.append(s.note);
+      s.o.textContent = s.fmt(v * s.k); s.o.append(s.note);
     } else if (s.driven) {
-      s.driven = false; s.r.value = p.params[j]; s.o.textContent = s.fmt(p.params[j]);
+      s.driven = false; s.r.value = s.pos(p.params[j] * s.k); s.o.textContent = s.fmt(p.params[j] * s.k);
     }
   });
 }
@@ -1170,7 +1179,7 @@ function moveSlider(key, v) {
   const s = sliders[key];
   if (!s) return redraw();
   if (held && document.activeElement == s.r) return;  // being dragged here
-  s.r.value = v * s.k; s.o.textContent = s.fmt(v * s.k);  // v as kept; shown in the slider's unit
+  s.r.value = s.pos(v * s.k); s.o.textContent = s.fmt(v * s.k);  // v as kept; shown in the slider's unit and scale
 }
 const reload = () => { reloadDue = true; settle(); };
 
