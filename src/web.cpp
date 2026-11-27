@@ -278,6 +278,8 @@ static void statusJson(JsonObject o) {
     m["packets"] = musicPackets();
     m["depth"] = musicSettings.depth;
     m["pick"] = musicSettings.pick != 0;
+    m["accents"] = musicSettings.accents;
+    m["hits"] = musicSettings.hits != 0;
     m["picking"] = musicPicking();
     m["intensity"] = roundf(musicIntensity() * 100) / 100;
     // The sliders the music moves, as they are now (null: as the preset has them), for the page
@@ -295,7 +297,8 @@ static void statusJson(JsonObject o) {
             }
         }
     }
-    m["text"] = musicStatusText();
+    m["text"] = musicStatusText() +
+                (musicCharacter() && musicPickedFrom() >= 0 ? " (" + String(musicPickedFrom()) + " presets)" : "");
     JsonArray mb = m["block"].to<JsonArray>();
     for (int k = 0; k < MUSIC_CHANNELS; k++) mb.add(musicBlock()[k]);
 }
@@ -726,6 +729,8 @@ static void handleMusic() {
     if (d["address"].is<int>()) musicSettings.address = constrain(d["address"].as<int>(), 1, 512 - MUSIC_CHANNELS + 1);
     if (d["depth"].is<float>()) musicSettings.depth = constrain(d["depth"].as<float>(), 0.f, 3.f);
     if (d["pick"].is<bool>()) musicSettings.pick = d["pick"].as<bool>() ? 1 : 0;
+    if (d["accents"].is<float>()) musicSettings.accents = constrain(d["accents"].as<float>(), 0.f, 1.f);
+    if (d["hits"].is<bool>()) musicSettings.hits = d["hits"].as<bool>() ? 1 : 0;
     musicSave();
     webChanged();
     handleStatus();
@@ -826,6 +831,8 @@ static void handleBackup() {
     mu["address"] = musicSettings.address;
     mu["depth"] = musicSettings.depth;
     mu["pick"] = musicSettings.pick != 0;
+    mu["accents"] = musicSettings.accents;
+    mu["hits"] = musicSettings.hits != 0;
     JsonObject a = d["auto"].to<JsonObject>();
     a["enabled"] = autoSettings.enabled != 0;
     a["inBars"] = autoSettings.inBars != 0;
@@ -978,6 +985,8 @@ static void settingsApply(JsonDocument& d) {
         musicSettings.address = constrain(mu["address"] | 1, 1, 512 - MUSIC_CHANNELS + 1);
         musicSettings.depth = constrain(mu["depth"] | 1.f, 0.f, 3.f);
         musicSettings.pick = (mu["pick"] | false) ? 1 : 0;
+        musicSettings.accents = constrain(mu["accents"] | 0.4f, 0.f, 1.f);
+        musicSettings.hits = (mu["hits"] | true) ? 1 : 0;
         musicSave();
     }
     JsonObject a = d["auto"];

@@ -1,0 +1,78 @@
+// Music block: the Beatline director's music block over sACN (E1.31), as every box reads it.
+//
+// SHARED: this file and music_block.cpp are the same, byte for byte, in every box's firmware
+// (beamLED, LaserBoks, ...). Change them in one place and copy them over; nothing in them knows
+// the box. What a box does with the music (its sliders, its looks) lives in its own files.
+//
+// The block, 17 channels from its start address (the design doc "Rekordbox export: what's in it
+// and how it maps to DMX" has the full list):
+//    1 BPM 60 + v/2      2 beat phase 0..255    3 beat in phrase (beat in bar = v % 4)
+//    4 phrase bars       5 types                6 seed            7 energy    8 next energy
+//    9 hue              10 roles + flags (bit 6 clock valid, bit 7 fill-in)
+//   11 section + flags (bits 0-2 section: 1 breakdown, 2 bass break, 3 groove, 4 full; bit 3
+//      vocals; bit 4 grid unsure; bit 7 analysis present)
+//   12 intensity        13 build              14 event          15 event count
+//   16 next event       17 accents (bit 0 kick, 1 snare, 2 hat)
+//
+// Once a frame a box calls musicLoop (packets in), musicClock (its beat follows the block's
+// while the clock is valid) and musicUpdate (intensity, accents, hits, the look), then reads
+// what it needs.
+#pragma once
+#include <Arduino.h>
+
+constexpr int MUSIC_CHANNELS = 17;
+
+struct MusicSettings {
+    uint8_t enabled = 0;
+    uint16_t universe = 100;  // sACN numbering, 1..63999 (100: clear of LED universes 0-29)
+    uint16_t address = 1;     // the block's start address, 1..512 - 16
+    float depth = 1;          // how far the music moves the box's sliders: 0 = not at all, 1 = normal, up to 3
+    uint8_t pick = 0;         // the music picks the look (on each new section, build or phrase)
+    float accents = 0.4f;     // brightness pulse on kick / snare / hat: 0 = none, 1 = full
+    uint8_t hits = 1;         // drop: a flash on the downbeat; one-bar stop: that bar blacked out
+};
+extern MusicSettings musicSettings;
+
+// Settings under NVS key "music" in the box's own namespace; older, shorter saves load what they hold
+void musicLoad(const char* nvsNamespace);
+void musicSave();
+
+// Packets in. netUp: the box has a network address. Opens the socket (UDP 5568) and joins the
+// universe's multicast group (239.255.hi.lo); unicast to the box works too.
+void musicLoop(bool netUp);
+
+// The beat: while the block is fresh and its clock valid, beat (beats since some origin) and bpm
+// follow it, `aheadMs` later (the box's output latency); the beat in the bar matches the block's,
+// pulled in gently. Returns whether it did; otherwise beat and bpm are left to the box's own clock,
+// which carries on from where this left them.
+bool musicClock(double& beat, double& bpm, float dt, float aheadMs);
+bool musicClockActive();
+
+// Once a frame, after musicClock: intensity, accents, hits and the look for this frame
+void musicUpdate(float dt);
+
+bool musicFresh();            // a block arrived in the last second
+bool musicAnalysed();         // fresh, and the track has an audio analysis (channels 11-17)
+const uint8_t* musicBlock();  // the last block, MUSIC_CHANNELS values (zeros before any)
+float musicBpm();             // the block's tempo
+float musicIntensity();       // 0..1, smoothed over ~0.4 s; 0.5 without an analysis
+float musicBuild();           // 0 outside a build, rising to 1 at the drop it leads into
+float musicLevel();           // brightness multiplier 0..1: accents, a stop's blackout, a build's rise
+float musicFlash();           // a drop's flash, 1 on the downbeat falling to 0 over one beat
+const char* musicLastHit();   // "drop", "stop" or ""
+
+// The look: what kind of look the section asks for (MUSIC_CHAR_*), and a key that changes on a
+// new character or a new phrase (when a box picks a new look). 0 while not picking.
+enum : uint8_t { MUSIC_CHAR_CALM = 1, MUSIC_CHAR_FLOWING = 2, MUSIC_CHAR_BEAT = 4, MUSIC_CHAR_BUILD = 8,
+                 MUSIC_CHAR_HIT = 16 };
+bool musicPicking();          // picking is on and the block is fresh, analysed and its clock valid
+uint8_t musicCharacter();
+uint32_t musicLookKey();
+const char* musicCharName(uint8_t c);
+// Choosing among n candidates by the phrase seed, so every play of a track looks the same and
+// every box agrees: 0..n-1
+int musicChoose(int n);
+
+uint32_t musicPackets();      // blocks taken in since power-up
+uint32_t musicSource();       // the sender's IPv4 address (as IPAddress's uint32), 0 before any
+String musicStatusText();     // one line for a page

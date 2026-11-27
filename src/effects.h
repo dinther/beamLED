@@ -3,6 +3,7 @@
 // to its neighbours) so they don't pop as they cross a row. Stripe patterns are attenuated by the
 // same footprint (area averaging).
 #pragma once
+#include "music_block.h"  // the characters
 #include <FastLED.h>
 #include "layout.h"
 
@@ -64,7 +65,8 @@ const char* effectsRoles(int e);
 // What kind of look an effect gives, for the music's choice: calm (breakdowns, vocals without
 // kick), flowing (bass breaks, grooves with vocals), beat (grooves, full sections), build (into a
 // drop), hit (one bar on a drop or stop). Bits; an effect may have more than one.
-enum : uint8_t { CHAR_CALM = 1, CHAR_FLOWING = 2, CHAR_BEAT = 4, CHAR_BUILD = 8, CHAR_HIT = 16 };
+enum : uint8_t { CHAR_CALM = MUSIC_CHAR_CALM, CHAR_FLOWING = MUSIC_CHAR_FLOWING, CHAR_BEAT = MUSIC_CHAR_BEAT,
+                 CHAR_BUILD = MUSIC_CHAR_BUILD, CHAR_HIT = MUSIC_CHAR_HIT };
 uint8_t effectsCharacter(int e);  // one letter per slider (s z n c k b d p o, . = none)
 // Presets and backups saved before 2026-11-19 hold an effect's sliders in its old order: these
 // move them to the order of EFFECTS (and back), or one old slider number to its number now

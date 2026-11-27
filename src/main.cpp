@@ -345,7 +345,7 @@ static void renderFrame(float dt) {
         pp[mo.target - 1] = v;
     }
     // The music's intensity moves speed, contrast and background (on top of the Animations)
-    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0, dt);
+    musicDrive(p.effect < NUM_EFFECTS ? p.effect : 0, e, pp, cycleBeats > 0);
     effectsToUnits(e, pp);  // lengths and speeds from % of the layout's shorter side to its units
     Ctx c{pp, edt, effState, lutWrap, lutLin, leds, beat.beat, (float)beat.bpm, cycleBeats, y.reverse != 0,
           presetSteps[settings.current].lane, levels.effect / 255.f};
@@ -403,7 +403,7 @@ static void renderFrame(float dt) {
 
 // Gamma, brightness and fade in one table. The fade is squared so it looks even to the eye.
 static void buildOutLut() {
-    const float B = settings.brightness / 255.f * level * level * beatPulse();
+    const float B = settings.brightness / 255.f * level * level * beatPulse() * musicLevel();
     // The gamma curve (256 powf) only when gamma changes; brightness and fade every frame
     static float gamma = -1, curve[256];
     if (settings.gamma != gamma) {
@@ -481,7 +481,7 @@ void setup() {
     const bool config = digitalRead(cfg::BUTTON_PIN) == LOW;
     if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
     netLoad();
-    musicLoad();
+    musicLoad("beamled");
     effectsInit();
     netBegin(config);
     artnet.begin();
@@ -500,7 +500,7 @@ void loop() {
         storePoll();
     }
     oscLoop();  // takes the lock itself
-    musicLoop();  // sACN in: its own state only
+    musicLoop(netCanSend());  // sACN in: its own state only
 
     // Between frames the core already idles: webHandle() sleeps 1 ms while no browser is
     // connected (WebServer's null delay). Frames keep to a steady 1/FPS grid, so that sleep
@@ -517,7 +517,13 @@ void loop() {
     {
         EngineLock lock;  // the web API waits for the frame, not the other way round
         updateLink();
-        musicClock(beat, dt, linkSettings.latencyMs);  // the director's beat, while its clock is valid
+        // The director's beat, while its clock is valid
+        if (musicClock(beat.beat, beat.bpm, dt, linkSettings.latencyMs)) {
+            beat.quantum = 4;
+            beat.phase = fmod(beat.beat, 4.0);
+            if (beat.phase < 0) beat.phase += 4;
+        }
+        musicUpdate(dt);  // intensity, accents, hits, the look
         if (musicPicking()) {  // the music chooses the looks; Auto waits
             const int want = isOn ? musicPick(pending >= 0 ? pending : settings.current) : -1;
             if (want >= 0) selectByMusic(want);
@@ -529,10 +535,11 @@ void loop() {
         t0 = micros();
         if (netOtaActive()) return;  // keep the network free for the update
         if (level > 0) renderFrame(dt);
+        if (level > 0) musicFlashLeds(leds, layoutLeds());  // a drop's white flash
         else memset(leds, 0, layoutLeds() * sizeof(CRGB));
         // The page's live preview: the colours as rendered, dimmed as the output is (no gamma)
         if (oscPreviewWanted())
-            oscPreviewFrame(leds, layout.nx, layout.ny, settings.brightness / 255.f * level * level * beatPulse());
+            oscPreviewFrame(leds, layout.nx, layout.ny, settings.brightness / 255.f * level * level * beatPulse() * musicLevel());
         buildOutLut();
         t1 = micros();
         const IPAddress to(settings.target);

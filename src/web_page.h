@@ -282,6 +282,8 @@ const H = {
   music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
   musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
   musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
+  musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',
+  musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',
   musicAddress: 'Start address of the music block in that universe (channels address .. address + 16).',
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
@@ -1224,6 +1226,8 @@ function musicCard() {
   btn.onclick = () => { M.enabled = !M.enabled; post('/api/music', {enabled: M.enabled}).then(st => { Object.assign(S, st); draw(); }); };
   const pickBtn = button(M.pick ? 'Enabled' : 'Disabled', H.musicPick, {className: M.pick ? 'on' : ''});
   pickBtn.onclick = () => { M.pick = !M.pick; post('/api/music', {pick: M.pick}).then(st => { Object.assign(S, st); draw(); }); };
+  const hitsBtn = button(M.hits !== false ? 'Enabled' : 'Disabled', H.musicHits, {className: M.hits !== false ? 'on' : ''});
+  hitsBtn.onclick = () => { M.hits = M.hits === false; post('/api/music', {hits: M.hits}).then(st => { Object.assign(S, st); draw(); }); };
   const uni = h('input', {type: 'number', min: 1, max: 63999, step: 1, value: M.universe});
   uni.onchange = () => post('/api/music', {universe: +uni.value});
   const adr = h('input', {type: 'number', min: 1, max: 496, step: 1, value: M.address});
@@ -1233,6 +1237,9 @@ function musicCard() {
     field('Universe', uni, H.musicUniverse),
     field('Address', adr, H.musicAddress),
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Pick looks'}), pickBtn), H.musicPick),
+    slider('Accents', 0, 1, 0.05, M.accents != null ? M.accents : 0.4, v => Math.round(v * 100) + '%',
+      v => { M.accents = v; throttle('ma', () => post('/api/music', {accents: v})); }, H.musicAccents),
+    tip(h('div', {className: 'row'}, h('label', {textContent: 'Hits'}), hitsBtn), H.musicHits),
     slider('Follow the music', 0, 3, 0.05, M.depth != null ? M.depth : 1, v => Math.round(v * 100) + '%',
       v => { M.depth = v; throttle('md', () => post('/api/music', {depth: v})); }, H.musicDepth),
     h('div', {className: 'hint', id: 'music'}));
