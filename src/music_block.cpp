@@ -362,6 +362,7 @@ const char* musicRoleName(uint8_t role) {
 }
 
 float musicSource(int src, double beat) {
+    if (src == 28) return musicSettings.enabled && !(musicFresh() && (block[9] & CLOCK_VALID)) ? 1.f : 0.f;  // silence
     if (src >= 2 && src <= 4) return musicDrum(src - 2);
     switch (src) {
         case 0: return musicIntensity();

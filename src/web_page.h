@@ -762,12 +762,12 @@ function musicMarks(row, p, j, d) {
 }
 
 // The music sources in the order of use: the levels first, then the drums, the song's shape, the clock, the rest
-const MUSIC_ORDER = [20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
+const MUSIC_ORDER = [28, 20, 21, 22, 23, 2, 3, 4, 0, 1, 9, 7, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 8, 24, 25, 26, 27];
 const MUSIC_SOURCES = ['Intensity', 'Build', 'Kick', 'Snare', 'Hat', 'Beat (through each beat)', 'Bar (through each bar)',
   'Section (breakdown 0 … full 1)', 'Event (a new value on each event)', 'Drop (a hit on each drop)', 'Phrase (through each phrase)',
   'Countdown (8 bars to the next event)', 'Fill-in (a change is coming)', 'Vocals (on / off)', 'Energy (rekordbox)', 'Next energy (rekordbox)',
   'Role (this box: off … lead)', 'Vibe (mood ring)', 'Tempo (60 … 180 BPM)', 'Stop (the stopped bar)',
-  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)'];
+  'Volume', 'Low', 'Mid', 'High', 'Drums (stem)', 'Bass (stem)', 'Other (stem)', 'Vocal level (stem)', 'Silence (no music playing)'];
 function motionEditor(p, ef, mo, m) {
   const send = o => post('/api/preset', Object.assign({index: S.current, motion: m}, o));
   const box = h('div', {className: 'motion'});

@@ -104,7 +104,9 @@ const char* musicRoleName(uint8_t role);
 //  13 Vocals (on or off)  14 Energy and 15 Next energy (rekordbox, per phrase)  16 Role (this box's: off 0
 //  .. lead 1)  17 Vibe (the position on the mood ring)  18 Tempo (60 .. 180 BPM)  19 Stop (1 for the
 //  stopped bar)  20 Volume  21 Low  22 Mid  23 High  24 Drums  25 Bass  26 Other  27 Vocal level
-constexpr int MUSIC_SOURCES = 28;
+//  28 Silence (1 while Music in is on and no music plays: the director paused, between tracks, or not
+//  sending at all for a second; 0 while it plays)
+constexpr int MUSIC_SOURCES = 29;
 void musicSetGroup(uint8_t group);  // this box's group (MUSIC_GROUP_*), for the Role source
 float musicSource(int src, double beat);  // beat: the box's beat count (Beat, Bar)
 

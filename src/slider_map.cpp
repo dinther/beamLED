@@ -5,7 +5,7 @@
 
 #include "music_block.h"
 
-static constexpr uint8_t SRC_INTENSITY = 0, SRC_SECTION = 7, SRC_EVENT = 8;
+static constexpr uint8_t SRC_INTENSITY = 0, SRC_SECTION = 7, SRC_EVENT = 8, SRC_SILENCE = 28;
 
 SliderMap sliderMapDefault() { return SliderMap{SM_AUTO, 0, 0, 255, 0, 0}; }
 
@@ -62,7 +62,7 @@ void sliderMapRange(const SliderMap& m, uint8_t role, float v, float mn, float m
 bool sliderMapApply(const SliderMap& m, uint8_t role, float v, float mn, float mx, bool integer, float follow,
                     double beat, float& out, float& signal) {
     const uint8_t src = sliderMapSource(m, role);
-    if (src == SM_OFF || !musicFresh()) return false;
+    if (src == SM_OFF || (!musicFresh() && src != SRC_SILENCE)) return false;  // Silence: most of all without music
     const float raw = musicSource(src, beat);
     signal = raw;
     const float lo = m.lo / 255.f, hi = m.hi / 255.f;
