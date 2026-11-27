@@ -64,6 +64,7 @@ void musicLoad(const char* nvsNamespace) {
     s.pick = s.pick ? 1 : 0;
     if (!(s.accents >= 0 && s.accents <= 1)) s.accents = 0.4f;
     s.hits = s.hits ? 1 : 0;
+    s.ignoreRoles = s.ignoreRoles ? 1 : 0;
 }
 
 void musicSave() {
@@ -339,7 +340,7 @@ uint16_t musicVibeByName(const char* name) {
 }
 
 uint8_t musicRole(uint8_t group) {
-    if (!musicFresh() || group > 2) return MUSIC_ROLE_LEAD;
+    if (!musicFresh() || group > 2 || musicSettings.ignoreRoles) return MUSIC_ROLE_LEAD;
     return (block[9] >> (2 * group)) & 3;
 }
 

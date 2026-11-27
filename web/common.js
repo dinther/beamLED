@@ -946,6 +946,7 @@ function musicCard() {
     field('Universe', uni, H.musicUniverse),
     field('Address', adr, H.musicAddress),
     flag('Pick looks', 'pick', H.musicPick),
+    flag(BOX.keepOn || 'Keep on', 'keepOn', H.musicKeepOn),
     slider('Accents', 0, 1, 0.05, M.accents != null ? M.accents : 0.4, v => Math.round(v * 100) + '%',
       v => { M.accents = v; throttle('ma', () => post('/api/music', {accents: v})); }, H.musicAccents),
     flag('Hits', 'hits', H.musicHits, M.hits !== false),

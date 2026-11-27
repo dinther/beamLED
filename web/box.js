@@ -4,6 +4,7 @@ let N;
 // What web/common.js needs to know about beamLED, and where beamLED adds its own to the shared parts
 const BOX = {
   name: 'beamLED',
+  keepOn: 'Keep LEDs on',  // the Music in switch that ignores the director's roles
   factoryPalettes: ['Evening', 'Sunset', 'Forest', 'Fire', 'Warm white', 'Red', 'Rainbow', 'Aurora', 'Deep Sea', 'Embers', 'Dusk', 'Candle', 'Beacon', 'Cloud', 'Black', 'sparkle pop', 'Rocket', 'Pogo', 'Electric', 'Neon', 'Acid', 'Strobe red', 'Gold rush', 'Laser show'],  // src/factory_settings.h's and the club colours
   // The settings file: everything on the board, network included (so the hotspot password too)
   file: {
@@ -181,6 +182,7 @@ const H = {
   link: 'Enabled: tempo and beat shared with Ableton Live and other Link apps on the network. Disabled: own tempo.',
   music: 'Enabled: the show computer’s music block over sACN (17 channels). While its clock is valid the beat follows it, over Ableton Link and the own tempo; when it stops, the board carries on by itself.',
   musicUniverse: 'sACN universe of the music block (multicast 239.255.x.x, or sent straight to this board).',
+  musicKeepOn: 'Enabled: the LEDs stay on whatever the director says (it normally decides who plays when: off, ambient, support, lead, e.g. the laser off in breakdowns), to try a preset with the music. Disabled: the director decides. Saved.',
   musicPick: 'Enabled: the music picks the look. On each new section, build or phrase it cuts, on the bar line, to a preset (one In Auto) whose effect suits the section: calm for breakdowns, flowing for bass breaks and vocal grooves, beat for grooves and full sections, build into a drop. Auto waits meanwhile.',
   musicAccents: 'A brightness pulse on every kick, smaller on the snare, slight on the hat (from the audio analysis). 0 = none; between hits the look sits this much lower, so the hits stand out.',
   musicHits: 'Enabled: a drop flashes white on its downbeat, gone over one beat; a one-bar stop blacks the lights out for that bar and slams back on the next.',

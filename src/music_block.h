@@ -30,6 +30,8 @@ struct MusicSettings {
     uint8_t pick = 0;         // the music picks the look (on each new section, build or phrase)
     float accents = 0.4f;     // brightness pulse on kick / snare / hat: 0 = none, 1 = full
     uint8_t hits = 1;         // drop: a flash on the downbeat; one-bar stop: that bar blacked out
+    uint8_t ignoreRoles = 0;  // 1: the director's roles are ignored, the box always plays as lead (to try
+                              // a preset); 0 in older saves (the byte was padding), so roles are followed
 };
 extern MusicSettings musicSettings;
 
