@@ -240,6 +240,12 @@ static void statusJson(JsonObject o) {
         a.add(ph);
         a.add(rate);
         a.add(cycle);
+        uint8_t raw[SignalTrace::MAX], out[SignalTrace::MAX];  // a music Animation: its last second, to play back
+        const int n = engineMotionTrace(m, raw, out);
+        if (n) {
+            JsonArray r = a.add<JsonArray>(), q = a.add<JsonArray>();
+            for (int k = 0; k < n; k++) r.add(raw[k]), q.add(out[k]);
+        }
     }
     o["fps"] = roundf(engineFps() * 10) / 10;
     o["renderMs"] = roundf(engineRenderMs() * 10) / 10;

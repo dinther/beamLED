@@ -619,13 +619,32 @@ function animateMotions() {
     const s = sliders['p' + (mo.target - 1)], clock = motionClock.m[m];
     if (!s || !clock) return;
     const d = ef.params[mo.target - 1];
-    if (mo.music != null && mo.music >= 0) {  // by the music: where its source has it now
+    if (mo.music != null && mo.music >= 0) {  // by the music: played back from the box's recording, a second behind
       const d = ef.params[mo.target - 1];
-      const lo = mo.phase || 0, hi = mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1;
-      if (signalLines[m] && signalLines[m].isConnected) signalLines[m].style.left = Math.min(1, Math.max(0, clock[0])) * 100 + '%';
-      let f = hi > lo + 1e-4 ? Math.min(1, Math.max(0, (clock[0] - lo) / (hi - lo))) : (clock[0] >= lo ? 1 : 0);
-      if (mo.curve) f = Math.pow(f, Math.pow(2, mo.curve / 4));
-      if (mo.toggle) f = f >= 0.5 ? 1 : 0;
+      const rec = clock[3], res = clock[4];  // 20 a second: the signal and the result (0..255)
+      let raw = clock[0], f;
+      if (rec && rec.length) {
+        const k = Math.min(rec.length - 1, Math.floor((performance.now() - motionClock.t) / 50));
+        raw = rec[k] / 255;
+        f = res[k] / 255;
+        const H = traceHist[m] || (traceHist[m] = {k: -1, t: 0, src: [], tgt: []});
+        if (H.t != motionClock.t || H.k != k) {  // a new sample: into the graphs
+          H.t = motionClock.t; H.k = k;
+          const v0 = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
+          const tl0 = typeof targetLines != 'undefined' && targetLines[m];
+          H.src.push(raw);
+          H.tgt.push(tl0 ? (v0 * tl0.k - tl0.lo) / (tl0.hi - tl0.lo) : f);
+          if (H.src.length > 100) { H.src.shift(); H.tgt.shift(); }
+          if (signalLines[m]) traceDraw(signalLines[m].graph, H.src);
+          if (tl0) traceDraw(tl0.graph, H.tgt);
+        }
+      } else {  // no recording (not yet): the mapping worked out here, from the value now
+        const lo = mo.phase || 0, hi = mo.seconds != null && mo.seconds <= 1 ? mo.seconds : 1;
+        f = hi > lo + 1e-4 ? Math.min(1, Math.max(0, (raw - lo) / (hi - lo))) : (raw >= lo ? 1 : 0);
+        if (mo.curve) f = Math.pow(f, Math.pow(2, mo.curve / 4));
+        if (mo.toggle) f = f >= 0.5 ? 1 : 0;
+      }
+      if (signalLines[m] && signalLines[m].now.isConnected) signalLines[m].now.style.left = Math.min(1, Math.max(0, raw)) * 100 + '%';
       const v = Math.min(d.max, Math.max(d.min, mo.from + (mo.to - mo.from) * f));
       const tl = typeof targetLines != 'undefined' && targetLines[m];  // the Target range's live line (mapping.js)
       if (tl && tl.now.isConnected) tl.now.style.left = Math.min(1, Math.max(0, (v * tl.k - tl.lo) / (tl.hi - tl.lo))) * 100 + '%';

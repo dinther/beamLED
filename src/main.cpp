@@ -23,7 +23,8 @@ static uint8_t outLut[256];
 static float effState[MAXP];
 static float motionAcc[MOTIONS];                    // time-based motions: cycles so far
 static float motionNow[MOTIONS], motionRate[MOTIONS];  // for the page: phase now, cycles per second
-static uint32_t motionCycles[MOTIONS], motionCycle[MOTIONS];  // whole cycles so far (time-based); the cycle now
+static uint32_t motionCycles[MOTIONS], motionCycle[MOTIONS];
+static SignalTrace motionTrace[MOTIONS];  // music Animations: the signal and the result, for the page  // whole cycles so far (time-based); the cycle now
 static ArtNetOut artnet;
 
 static bool isOn = true;
@@ -188,6 +189,9 @@ void engineArtNetTiming(uint32_t& dropped, uint32_t& waitMaxUs, uint32_t& sendMa
 }
 int engineCurrent() { return pending >= 0 ? pending : settings.current; }
 const BeatTime& engineBeat() { return beat; }
+int engineMotionTrace(int m, uint8_t* raw, uint8_t* out) {
+    return m >= 0 && m < MOTIONS ? motionTrace[m].take(raw, out) : 0;
+}
 void engineMotion(int m, float& phase, float& rate, uint32_t& cycle) {
     const bool ok = m >= 0 && m < MOTIONS;
     phase = ok ? motionNow[m] : 0;
@@ -338,6 +342,7 @@ static void renderFrame(float dt) {
             // source range (Phase .. Seconds; above 1 = 1), filter, curve, toggle (in the shape byte)
             static SignalMapState mapState[MOTIONS];
             ph = signalMap(mapState[m], ph, mo.shape, mo.phase, mo.seconds <= 1 ? mo.seconds : 1, dt);
+            motionTrace[m].add(motionNow[m], ph, millis());  // for the page: how lively it is
             motionCycle[m] = 0;
             animated |= 1u << (mo.target - 1);
             linked |= 1u << (mo.target - 1);

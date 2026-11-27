@@ -32,4 +32,6 @@ void engineLayoutChanged();      // after editing `layout`: re-init positions, s
 struct BeatTime;
 const BeatTime& engineBeat();    // Ableton Link: tempo, beat, peers
 void engineSetTempo(double bpm); // own tempo; with Ableton Link enabled, everyone's
-void engineMotion(int m, float& phase, float& rate, uint32_t& cycle);  // the playing preset's motion m now
+void engineMotion(int m, float& phase, float& rate, uint32_t& cycle);
+// A music Animation's recording since the last call (signal, result; 0..255, 20 a second): how many
+int engineMotionTrace(int m, uint8_t* raw, uint8_t* out);  // the playing preset's motion m now

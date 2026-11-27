@@ -21,3 +21,15 @@ struct SignalMapState {
     float held = 0;
 };
 float signalMap(SignalMapState& st, float raw, uint8_t opts, float lo, float hi, float dt);
+
+// A recording of a mapped signal for a page to play back: the signal and the result (0..255), 20 a
+// second, up to 32 (1.6 s); the page fetches them (take) once a second and plays them back, a second
+// behind, so it shows how lively the signal is
+struct SignalTrace {
+    static constexpr int MAX = 32, STEP_MS = 50;
+    uint8_t raw[MAX], out[MAX];
+    uint8_t n = 0;
+    uint32_t last = 0;
+    void add(float raw01, float out01, uint32_t nowMs);
+    int take(uint8_t* rawTo, uint8_t* outTo);  // copies them (MAX each) and empties; how many
+};

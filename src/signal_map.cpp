@@ -15,6 +15,28 @@ int signalMapCurve(uint8_t o) {
     return c < 16 ? c : c - 32;
 }
 
+static uint8_t byte01(float x) { return (uint8_t)(x <= 0 ? 0 : x >= 1 ? 255 : x * 255 + 0.5f); }
+
+void SignalTrace::add(float raw01, float out01, uint32_t nowMs) {
+    if (n && nowMs - last < (uint32_t)STEP_MS) return;
+    last = n ? last + STEP_MS : nowMs;  // on a steady 20 a second
+    if (nowMs - last > (uint32_t)STEP_MS) last = nowMs;
+    if (n == MAX) {  // full (nobody fetched): drop the oldest
+        for (int k = 1; k < MAX; k++) raw[k - 1] = raw[k], out[k - 1] = out[k];
+        n--;
+    }
+    raw[n] = byte01(raw01);
+    out[n] = byte01(out01);
+    n++;
+}
+
+int SignalTrace::take(uint8_t* rawTo, uint8_t* outTo) {
+    const int k = n;
+    for (int i = 0; i < k; i++) rawTo[i] = raw[i], outTo[i] = out[i];
+    n = 0;
+    return k;
+}
+
 float signalMap(SignalMapState& st, float raw, uint8_t opts, float lo, float hi, float dt) {
     float x = raw;
     float& y = st.held;
