@@ -69,25 +69,30 @@ float musicFlash();           // a drop's flash, 1 on the downbeat falling to 0 
 float musicDrum(int d);       // 0 kick, 1 snare, 2 hat: 1 on its hit, dying away (0 without)
 const char* musicLastHit();   // "drop", "stop" or ""
 // The vibe: where the music sits on the mood ring, as the director sends it (channel 9: 1 + its
-// position, 0 none; music.py RING). 0..255 is once round: Calm 0, Fresh 16, Warm 32, Euphoric 64,
-// Energetic 96, Intense 128, Moody 160, Dark 192, Dreamy 224, back to Calm. Each palette carries a
-// stretch of the ring, from .. to clockwise (packed from | to << 8; MUSIC_VIBE_ALL: all of it);
-// while a vibe comes in every box plays palettes whose stretch covers it, chosen alike
-constexpr uint16_t MUSIC_VIBE_ALL = 0xFF00;
+// position, 0 none; music.py RING). 0..255 is once round: Serene 0, Fresh 16, Warm 32, Euphoric 64,
+// Energetic 96, Intense 128, Moody 160, Dark 192, Dreamy 224, back to Serene. Each palette carries a
+// set of those nine vibes (bit k: the k-th in that ring order, Serene bit 0 .. Dreamy bit 8;
+// MUSIC_VIBE_ALL: all of them); while a vibe comes in every box plays palettes whose set holds the
+// named vibe nearest to it, chosen alike
+constexpr int MUSIC_VIBES = 9;
+constexpr uint16_t MUSIC_VIBE_ALL = 0x01FF;
 int musicVibe();                     // -1 none, else 0..254
 const char* musicVibeName(int pos);  // the nearest named vibe ("none" for -1)
+int musicVibeIndex(int pos);         // the nearest named vibe's bit (0..8)
 int musicChooseVibe(int n);          // one of n by the phrase seed (every box the same): 0..n-1
-bool musicVibeCovers(uint16_t stretch, int pos);
-int musicVibeGap(uint16_t stretch, int pos);  // steps round the ring to the stretch (0: inside)
-// The palette to play: own when its stretch covers the vibe, else one whose stretch does (chosen),
-// else one of the nearest stretches; own when no vibe comes in. A hand lock is the box's: it
-// doesn't ask
-int musicVibePalette(int own, const uint16_t* stretches, int n);
+bool musicVibeCovers(uint16_t set, int pos);
+int musicVibeGap(uint16_t set, int pos);  // steps round the ring to the set's nearest vibe (0: in it)
+// The palette to play: own when its set holds the vibe, else one whose set does (chosen), else
+// one of the nearest sets; own when no vibe comes in. A hand lock is the box's: it doesn't ask
+int musicVibePalette(int own, const uint16_t* sets, int n);
+// A stretch of the ring as saved before the sets (from | to << 8, clockwise; 0xFF00 the whole
+// ring): the vibes inside it (the nearest one to its middle when none is)
+uint16_t musicVibeFromStretch(uint16_t stretch);
 // From the colour schemes before the ring (bit s: 1 Warm 2 Fire 3 Dusk 4 Cool 5 Ice 6 Nature
 // 7 White 8 Party) and LaserBoks' vibe tags (calm 1, flowing 2, beat 4, build 8, ambient 128):
-// the smallest stretch covering what they meant (the whole ring when none)
+// the vibes they meant (all when none)
 uint16_t musicVibeFromOld(uint16_t schemes, uint8_t tags);
-uint16_t musicVibeByName(const char* name);  // a palette never given a stretch: from its name
+uint16_t musicVibeByName(const char* name);  // a palette never given vibes: from its name
 
 // Who plays: the director's role for a group (channel 10 bits 0-5; MUSIC_GROUP_*): 0 off,
 // 1 ambient, 2 support, 3 lead. Lead (play as normal) without a fresh block. The level a box plays

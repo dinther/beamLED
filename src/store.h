@@ -101,8 +101,9 @@ struct LinkSettings {
 
 extern Palette palettes[MAX_PALETTES];
 extern int paletteCount;  // 1..MAX_PALETTES
-// The stretch of the mood ring each palette fits (music_block.h: from | to << 8), saved under
-// "pvibe"; a list from before the ring converts its colour schemes ("pscheme") once
+// The vibes each palette fits (music_block.h: a set, bit k for the k-th on the mood ring), saved
+// under "pvibes"; saved as a stretch of the ring before ("pvibe") or as colour schemes ("pscheme"):
+// converted once
 extern uint16_t paletteVibes[MAX_PALETTES];
 extern Preset presets[MAX_PRESETS];
 extern PresetSync presetSync[MAX_PRESETS];

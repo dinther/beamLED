@@ -246,20 +246,21 @@ int musicVibe() {
 static const struct {
     const char* name;
     uint8_t pos;
-} VIBES[] = {{"Calm", 0},      {"Fresh", 16},  {"Warm", 32},  {"Euphoric", 64}, {"Energetic", 96},
+} VIBES[] = {{"Serene", 0},      {"Fresh", 16},  {"Warm", 32},  {"Euphoric", 64}, {"Energetic", 96},
              {"Intense", 128}, {"Moody", 160}, {"Dark", 192}, {"Dreamy", 224}};
 static int ringDistance(int a, int b) {
     const int d = (a - b) & 255;
     return d > 128 ? 256 - d : d;
 }
 
-const char* musicVibeName(int pos) {
-    if (pos < 0) return "none";
+int musicVibeIndex(int pos) {
     int best = 0;
-    for (int k = 1; k < (int)(sizeof(VIBES) / sizeof(VIBES[0])); k++)
+    for (int k = 1; k < MUSIC_VIBES; k++)
         if (ringDistance(pos, VIBES[k].pos) < ringDistance(pos, VIBES[best].pos)) best = k;
-    return VIBES[best].name;
+    return best;
 }
+
+const char* musicVibeName(int pos) { return pos < 0 ? "none" : VIBES[musicVibeIndex(pos)].name; }
 
 int musicChooseVibe(int n) {
     if (n <= 0) return 0;
@@ -267,15 +268,28 @@ int musicChooseVibe(int n) {
     return (int)((h >> 7) % (uint32_t)n);
 }
 
-bool musicVibeCovers(uint16_t s, int pos) {
+bool musicVibeCovers(uint16_t s, int pos) { return s >> musicVibeIndex(pos) & 1; }
+
+int musicVibeGap(uint16_t s, int pos) {
+    if (musicVibeCovers(s, pos)) return 0;
+    int best = 256;  // an empty set: never nearer than any other
+    for (int k = 0; k < MUSIC_VIBES; k++)
+        if (s >> k & 1 && ringDistance(pos, VIBES[k].pos) < best) best = ringDistance(pos, VIBES[k].pos);
+    return best;
+}
+
+static bool inStretch(uint16_t s, int pos) {
     const int from = s & 255, to = s >> 8;
     return ((pos - from) & 255) <= ((to - from) & 255);
 }
 
-int musicVibeGap(uint16_t s, int pos) {
-    if (musicVibeCovers(s, pos)) return 0;
-    const int a = ringDistance(pos, s & 255), b = ringDistance(pos, s >> 8);
-    return a < b ? a : b;
+uint16_t musicVibeFromStretch(uint16_t s) {
+    uint16_t set = 0;
+    for (int k = 0; k < MUSIC_VIBES; k++)
+        if (inStretch(s, VIBES[k].pos)) set |= 1 << k;
+    if (set) return set;
+    const int from = s & 255, len = ((s >> 8) - from) & 255;
+    return 1 << musicVibeIndex((from + len / 2) & 255);
 }
 
 int musicVibePalette(int own, const uint16_t* st, int n) {
@@ -302,7 +316,7 @@ static uint16_t covering(const bool* cov) {
         while (len < 256 && !cov[(i + len) & 255]) len++;
         if (len > bestLen) bestLen = len, bestStart = i;
     }
-    if (bestStart < 0) return MUSIC_VIBE_ALL;
+    if (bestStart < 0) return 0xFF00;  // the whole ring
     const int from = (bestStart + bestLen) & 255, to = (bestStart + 255) & 255;
     return (uint16_t)(from | to << 8);
 }
@@ -327,7 +341,7 @@ uint16_t musicVibeFromOld(uint16_t schemes, uint8_t tags) {
         if (schemes >> s & 1) markArc(cov, SCHEME[s][0], SCHEME[s][1]), any = true;
     for (const auto& t : TAG)
         if (tags & t.bit) markArc(cov, t.from, t.to), any = true;
-    return any ? covering(cov) : MUSIC_VIBE_ALL;
+    return any ? musicVibeFromStretch(covering(cov)) : MUSIC_VIBE_ALL;
 }
 
 uint16_t musicVibeByName(const char* name) {
@@ -349,7 +363,7 @@ uint16_t musicVibeByName(const char* name) {
         {"cool", 16, 96},      {"white", 0, 0},
     };
     for (const auto& r : RULES)
-        if (strstr(n, r.word)) return (uint16_t)(r.from | r.to << 8);
+        if (strstr(n, r.word)) return musicVibeFromStretch((uint16_t)(r.from | r.to << 8));
     return MUSIC_VIBE_ALL;
 }
 

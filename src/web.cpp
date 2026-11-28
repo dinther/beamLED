@@ -228,9 +228,7 @@ static void paletteJson(JsonObject o, const Palette& p) {
     for (int j = 0; j < p.n; j++) a.add(hexColour(p.c[j]));
     JsonArray s = o["stops"].to<JsonArray>();  // where each colour sits, 0..1
     for (int j = 0; j < p.n; j++) s.add(roundf(p.pos[j] * 1000) / 1000);
-    JsonArray v = o["vibe"].to<JsonArray>();  // the stretch of the mood ring it fits: from, to (clockwise)
-    v.add(paletteVibes[&p - palettes] & 255);
-    v.add(paletteVibes[&p - palettes] >> 8);
+    o["vibe"] = paletteVibes[&p - palettes];  // the vibes it fits: bit k for the k-th on the mood ring
     JsonArray m = o["mids"].to<JsonArray>();  // where each blend is half-way, 0..1 of its stretch
     for (int j = 0; j < p.n - 1; j++) m.add(roundf((p.mid[j] ? p.mid[j] : 128) / 256.f * 1000) / 1000);
 }
@@ -736,8 +734,8 @@ static void handlePalette() {
         strlcpy(p.name, d["name"].as<const char*>(), sizeof(p.name));
         webChanged();
     }
-    if (d["vibe"].is<JsonArray>() && d["vibe"].size() == 2) {  // its stretch of the mood ring: [from, to]
-        paletteVibes[i] = (uint16_t)((d["vibe"][0].as<int>() & 255) | (d["vibe"][1].as<int>() & 255) << 8);
+    if (d["vibe"].is<int>()) {  // its vibes
+        paletteVibes[i] = (uint16_t)(d["vibe"].as<int>() & MUSIC_VIBE_ALL);
         storeMarkDirty();
     }
     if (d["colors"].is<JsonArray>()) {
@@ -1031,9 +1029,11 @@ static void paletteFromJson(JsonObject q, int k) {
         for (int j = 0; j < p.n; j++) p.pos[j] = st[j].as<float>();
         paletteSanitizeStops(p);
     }
-    // Its stretch of the mood ring; older files: from their colour schemes, or the name
-    if (q["vibe"].is<JsonArray>() && q["vibe"].size() == 2)
-        paletteVibes[k] = (uint16_t)((q["vibe"][0].as<int>() & 255) | (q["vibe"][1].as<int>() & 255) << 8);
+    // Its vibes; older files: a stretch of the mood ring [from, to], their colour schemes, or the name
+    if (q["vibe"].is<int>())
+        paletteVibes[k] = (uint16_t)(q["vibe"].as<int>() & MUSIC_VIBE_ALL);
+    else if (q["vibe"].is<JsonArray>() && q["vibe"].size() == 2)
+        paletteVibes[k] = musicVibeFromStretch((uint16_t)((q["vibe"][0].as<int>() & 255) | (q["vibe"][1].as<int>() & 255) << 8));
     else if (q["schemes"] | 0)
         paletteVibes[k] = musicVibeFromOld((uint16_t)(q["schemes"] | 0), 0);
     else

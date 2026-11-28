@@ -201,7 +201,7 @@ static void rememberSaved() {
     partPrint[PART_STEPS] = fingerprint(savedSteps, presetCount * sizeof(Steps));
     partPrint[PART_SMAP] = fingerprint(savedMaps, presetCount * sizeof(PresetMaps));
     partPrint[PART_FADE] = fingerprint(&switchFadeBeats, sizeof(switchFadeBeats));
-    partPrint[PART_PSCH] = fingerprint(paletteVibes, paletteCount * sizeof(uint16_t));  // the mood-ring stretches
+    partPrint[PART_PSCH] = fingerprint(paletteVibes, paletteCount * sizeof(uint16_t));  // the vibes
     for (bool& k : partKnown) k = true;
     verWritten = true;
 }
@@ -231,7 +231,8 @@ static void save() {
     putPart(PART_STEPS, "steps", savedSteps, presetCount * sizeof(Steps));
     putPart(PART_SMAP, "smap", savedMaps, presetCount * sizeof(PresetMaps));
     putPart(PART_FADE, "fade", &switchFadeBeats, sizeof(switchFadeBeats));
-    putPart(PART_PSCH, "pvibe", paletteVibes, paletteCount * sizeof(uint16_t));
+    putPart(PART_PSCH, "pvibes", paletteVibes, paletteCount * sizeof(uint16_t));
+    if (prefs.isKey("pvibes") && prefs.isKey("pvibe")) prefs.remove("pvibe");  // the stretches from before
     if (!orderWritten) {  // after the presets and motions in that order
         prefs.putUChar("pord", PARAM_ORDER);
         orderWritten = true;
@@ -376,11 +377,15 @@ bool storeLoad() {
         prefs.getBytes("lvl", &levels, sizeof(levels));
     if (prefs.isKey("fade") && prefs.getBytesLength("fade") == sizeof(switchFadeBeats))
         prefs.getBytes("fade", &switchFadeBeats, sizeof(switchFadeBeats));
-    // Each palette's stretch of the mood ring: as saved; from before the ring, from its colour
-    // schemes (the smallest stretch covering them), or from the names
+    // Each palette's vibes: as saved ("pvibes"); saved as a stretch of the mood ring before
+    // ("pvibe"): the vibes inside it; from before the ring, from its colour schemes, or the names
     const size_t vl = paletteCount * sizeof(uint16_t);
-    if (prefs.isKey("pvibe") && prefs.getBytesLength("pvibe") == vl) {
+    if (prefs.isKey("pvibes") && prefs.getBytesLength("pvibes") == vl) {
+        prefs.getBytes("pvibes", paletteVibes, vl);
+        for (int k = 0; k < paletteCount; k++) paletteVibes[k] &= MUSIC_VIBE_ALL;
+    } else if (prefs.isKey("pvibe") && prefs.getBytesLength("pvibe") == vl) {
         prefs.getBytes("pvibe", paletteVibes, vl);
+        for (int k = 0; k < paletteCount; k++) paletteVibes[k] = musicVibeFromStretch(paletteVibes[k]);
     } else {
         uint16_t sch[MAX_PALETTES] = {};
         const bool hadSchemes = prefs.isKey("pscheme") && prefs.getBytesLength("pscheme") == vl &&

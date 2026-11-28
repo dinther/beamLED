@@ -79,17 +79,20 @@ select.mus option{background:#222;color:#eee;padding:3px 10px}
 .pal .l2{margin-top:6px}
 .pal input[type=text]{flex:0 0 110px;width:110px}
 .pal select{flex:0 0 110px;width:110px;padding-right:2px;padding:3px 6px;font-size:13px}
-.pal .sw{flex:1 1 auto;min-width:80px;height:16px;border-radius:4px;position:relative;margin:24px 12px 6px;touch-action:none;cursor:copy}
+.pal .sw{flex:1 1 auto;min-width:80px;height:16px;border-radius:4px;position:relative;margin:10px 12px 6px;touch-action:none;cursor:copy}
 .pal .played{flex:1 1 auto;min-width:60px;height:8px;border-radius:4px;margin:0 12px}
 .pal .del{flex:0 0 auto;padding:4px 10px}
 @media (max-width:520px){.pal .l2{flex-wrap:wrap}.pal .played{order:3;flex-basis:100%;margin:4px 0 0}}
 .stats{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
 .stats dt{color:var(--dim)}
 .stats dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.pal .ring{position:absolute;left:0;right:0;top:-13px;height:5px;border-radius:3px;cursor:default}
-.pal .ring .off{position:absolute;top:0;bottom:0;background:#121212c8}
-.pal .ring .bm{position:absolute;top:-11px;width:12px;margin-left:-6px;font-size:9px;line-height:10px;color:#eee;text-align:center;cursor:ew-resize;touch-action:none;user-select:none}
-.pal .ring .now{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #000;display:none}
+.pal .vibes{margin-top:6px;font-size:13px;line-height:1.7;user-select:none}
+.pal .vibes .vg{white-space:nowrap}
+.pal .vibes .vw{color:var(--fg);cursor:pointer;padding:2px 1px;border-radius:3px}
+.pal .vibes .vw.off{color:#4a4a4a}
+.pal .vibes .vw.now{text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:3px;text-decoration-thickness:2px}
+.pal .vibes .vw:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.pal .vibes .sep{color:#555;margin:0 6px}
 /* Signal map strips (mapping.js). SHARED: the same in every box. */
 .sig canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 .sig{position:relative;flex:1;min-width:0;height:24px;border-radius:3px;background:linear-gradient(90deg,#2a2a2a,#666);margin:4px 0 10px}
@@ -962,49 +965,28 @@ function autoRow() {
 const MODES_PAL = [['There & back', 'first to last, then back the same way'], ['Loop', 'first to last, the last blending back into the first'],
   ['As is', 'first to last, then straight back to the first']];
 // The mood ring (music_block.h): positions 0..255 once round, the director's vibe is one of them.
-// Each palette fits a stretch of it, from .. to clockwise; [0, 255] is the whole ring
-const VIBES = [['Calm', 0, '#7fd6c2'], ['Fresh', 16, '#9be36b'], ['Warm', 32, '#ffb347'], ['Euphoric', 64, '#ff5fd2'],
+// Each palette fits a set of the nine named vibes: bit k for VIBES[k] (ring order)
+const VIBES = [['Serene', 0, '#7fd6c2'], ['Fresh', 16, '#9be36b'], ['Warm', 32, '#ffb347'], ['Euphoric', 64, '#ff5fd2'],
   ['Energetic', 96, '#ff7a1a'], ['Intense', 128, '#e0102a'], ['Moody', 160, '#7b3fa0'], ['Dark', 192, '#262a78'],
   ['Dreamy', 224, '#9a8cff']];
-const ringGrad = 'linear-gradient(90deg,' + VIBES.map(v => v[2] + ' ' + (v[1] / 2.56).toFixed(1) + '%').join(',') + ',' + VIBES[0][2] + ' 100%)';
 const ringDist = (a, b) => { const d = (a - b) & 255; return d > 128 ? 256 - d : d; };
-const vibeName = pos => VIBES.reduce((best, v) => ringDist(pos, v[1]) < ringDist(pos, best[1]) ? v : best)[0];
-const stretchText = v => ((v[1] - v[0]) & 255) == 255 ? 'the whole ring' : vibeName(v[0]) == vibeName(v[1]) ? vibeName(v[0]) : vibeName(v[0]) + ' to ' + vibeName(v[1]);
-// The strip above a palette's colour bar: the ring, the stretch it fits lit (two ▼ bookmarks to
-// drag; past an end wraps round; double-click: the whole ring), the director's vibe as a line
-function vibeStrip(q, send) {
-  if (!Array.isArray(q.vibe) || q.vibe.length != 2) q.vibe = [0, 255];
-  const ring = tip(h('div', {className: 'ring'}), H.palVibe);
-  ring.style.background = ringGrad;
-  const offs = [h('div', {className: 'off'}), h('div', {className: 'off'})];
-  const now = h('div', {className: 'now'});
-  const at = p => (p / 2.56) + '%';
-  const marks = [0, 1].map(k => h('span', {className: 'bm', textContent: '\u25bc'}));
-  const paint = () => {
-    const [f, t] = q.vibe, whole = ((t - f) & 255) == 255;
-    // the part not covered: from to + 1 to from - 1, in up to two pieces
-    offs.forEach(o => o.style.display = 'none');
-    if (!whole) {
-      const a = (t + 1) & 255, b = (f - 1) & 255, parts = a <= b ? [[a, b]] : [[a, 255], [0, b]];
-      parts.forEach(([x, y], n) => { const o = offs[n]; o.style.display = ''; o.style.left = at(x); o.style.width = at(y - x + 1); });
-    }
-    marks.forEach((m, k) => { m.style.left = at(q.vibe[k] + 0.5); m.title = (k ? 'To: ' : 'From: ') + vibeName(q.vibe[k]); });
-    ring.dataset.tip = H.palVibe + ' Fits: ' + stretchText(q.vibe) + '.';
-  };
-  const posAt = x => { const r = ring.getBoundingClientRect(); return ((Math.round((x - r.left) / r.width * 256) % 256) + 256) % 256; };
-  marks.forEach((m, k) => {
-    m.onpointerdown = e => {
-      e.preventDefault(); e.stopPropagation(); m.setPointerCapture(e.pointerId);
-      m.onpointermove = ev => { q.vibe[k] = posAt(ev.clientX); paint(); send(); };
-      m.onpointerup = () => { m.onpointermove = null; };
-    };
+const vibeAt = pos => VIBES.reduce((best, v, k) => ringDist(pos, v[1]) < ringDist(pos, VIBES[best][1]) ? k : best, 0);
+// The vibes a palette fits, as words in ring order: tap one to turn it on or off (off: dark gray).
+// The word of the director's vibe coming in now is underlined. Each word keeps its dot before it
+// and never breaks, so a narrow screen wraps between words only
+function vibeWords(q, send) {
+  if (typeof q.vibe != 'number') q.vibe = 511;
+  const row = tip(h('div', {className: 'vibes'}), H.palVibe);
+  VIBES.forEach((v, k) => {
+    const w = h('span', {className: 'vw', textContent: v[0], tabIndex: 0, role: 'button'});
+    w.dataset.k = k;
+    const paint = () => { const on = q.vibe >> k & 1; w.classList.toggle('off', !on); w.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+    w.onclick = () => { q.vibe ^= 1 << k; paint(); send(); };
+    w.onkeydown = e => { if (e.key == 'Enter' || e.key == ' ') { e.preventDefault(); w.onclick(); } };
+    paint();
+    row.append(h('span', {className: 'vg'}, ...(k ? [h('span', {className: 'sep', textContent: '\u00b7'})] : []), w));
   });
-  ring.onpointermove = e => { if (e.target == ring) ring.title = vibeName(posAt(e.clientX)); };
-  ring.onpointerdown = e => e.stopPropagation();  // not a new colour on the bar under it
-  ring.ondblclick = () => { q.vibe = [0, 255]; paint(); send(); };
-  ring.append(...offs, now, ...marks);
-  paint();
-  return ring;
+  return row;
 }
 // One round as it plays: as is, the colours as they are; a loop squeezes the stops into (n-1)/n
 // and blends back to the first colour; there and back runs to the last colour at half way and back
@@ -1024,7 +1006,7 @@ function paletteEditor(q, i) {
   if (!q.mids || q.mids.length != q.colors.length - 1) q.mids = Array(q.colors.length - 1).fill(0.5);
   const box = h('div', {className: 'pal'});
   const sw = tip(h('div', {className: 'sw'}), H.palStops);
-  const ring = vibeStrip(q, () => send1({vibe: q.vibe}));
+  const vibes = vibeWords(q, () => send1({vibe: q.vibe}));
   const pl = q.mode != null ? tip(h('div', {className: 'played'}), H.palPlayed) : null;
   const paint = () => {
     sw.style.background = palGrad(q);
@@ -1047,7 +1029,7 @@ function paletteEditor(q, i) {
   };
   if (S.palettes.length <= 1) off(del, 'the only palette.');
   box.append(h('div', {className: 'l1'}, nm, sw, del));
-  // Line 2 (palettes that have them): how a round plays, that round, the vibe
+  // Line 2 (palettes that have them): how a round plays, that round
   if (q.mode != null) {
     const l2 = h('div', {className: 'l2'});
     if (q.mode != null) {
@@ -1060,6 +1042,7 @@ function paletteEditor(q, i) {
     }
     box.append(l2);
   }
+  box.append(vibes);  // then the vibes it fits
   // Click the bar to add a colour there, in the colour the palette already has at that point
   // (so nothing changes until it is picked)
   const colourAt = t => {
@@ -1126,7 +1109,7 @@ function paletteEditor(q, i) {
   const markers = () => {
     const mh = q.colors.slice(0, -1).map((c, j) => midHandle(j));
     const follow = k => { if (mh[k]) mh[k].style.left = midAt(k); };
-    sw.replaceChildren(ring, ...mh, ...q.colors.map((c, j) => {
+    sw.replaceChildren(...mh, ...q.colors.map((c, j) => {
       const mk = tip(h('div', {className: 'stop', tabIndex: 0, role: 'button'}), H.palColour + ' (colour ' + (j + 1) + ' of ' + q.colors.length + ')');
       mk.setAttribute('aria-label', 'Colour ' + (j + 1) + ' of ' + q.colors.length);
       mk.style.left = (q.stops[j] * 100) + '%';
@@ -1313,8 +1296,8 @@ function showShared() {
   }
   const mt = document.getElementById('music');
   if (mt) mt.textContent = mu.text || '';
-  const v = mu.vibe != null && mu.vibe >= 0 ? mu.vibe : -1;  // the director's vibe on the palettes' strips
-  document.querySelectorAll('.pal .ring .now').forEach(n => { n.style.display = v < 0 ? 'none' : 'block'; n.style.left = (v + 0.5) / 2.56 + '%'; });
+  const v = mu.vibe != null && mu.vibe >= 0 ? vibeAt(mu.vibe) : -1;  // the director's vibe: its word underlined
+  document.querySelectorAll('.pal .vibes .vw').forEach(w => w.classList.toggle('now', +w.dataset.k == v));
 }
 
 // ==== Redrawing without disturbing the hand: the board pushes its status once a second; a change
@@ -1650,7 +1633,7 @@ const H = {
   palName: 'Palette name, up to 15 characters.',
   palColour: 'Tap to change, drag along to move, drag off (or Delete) to remove.',
   palMid: 'Where the blend is half-way. Double-click (or Home): straight blend. Arrow keys nudge.',
-  palVibe: 'The moods this palette fits, a stretch of the mood ring (Calm, Fresh, Warm, Euphoric, Energetic, Intense, Moody, Dark, Dreamy, round to Calm). While the director sends a vibe, a preset whose palette doesn’t fit it plays one that does (the same on every box), else the nearest. Drag the two ▼ marks (past an end wraps round); double-click: the whole ring. The white line: the vibe coming in now. Saved.',
+  palVibe: 'The moods this palette fits, in the mood ring’s order (Dreamy runs round to Serene again). Tap a word to turn it on or off (off: dark gray). While the director sends a vibe, a preset whose palette doesn’t fit it plays one that does (the same on every box), else the nearest. Underlined: the vibe coming in now. Saved.',
   palStops: 'Click the bar to add a colour (up to 7). Drag markers to move them, off the bar to remove (2 stay).',
   palFactory: 'Adds the factory palettes this list lacks (by name) at the end: the board’s own from new, and the club colours Electric, Neon, Acid, Strobe red, Gold rush and Laser show. Nothing is replaced.',
   palAddPalette: 'New palette at the end: a copy of the last one. Up to 32.',
