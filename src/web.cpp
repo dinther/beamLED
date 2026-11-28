@@ -1352,7 +1352,16 @@ esp_err_t webPage(httpd_req_t* req) {
 // Anything a browser asks for that isn't there: the page (phones probe random addresses on the
 // hotspot to find a captive portal)
 esp_err_t webRedirect(httpd_req_t* req) {
-    const String to = "http://" + netCurrentIp().toString() + "/";
+    // Back to the address the request came in on: the hotspot's for a phone on it, the cable's
+    // otherwise (in config mode both run)
+    IPAddress at = netCurrentIp();
+    struct sockaddr_in6 sa = {};
+    socklen_t sl = sizeof(sa);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr*)&sa, &sl) == 0) {
+        if (sa.sin6_family == AF_INET) at = IPAddress(((struct sockaddr_in*)&sa)->sin_addr.s_addr);
+        else if (sa.sin6_family == AF_INET6) at = IPAddress(sa.sin6_addr.un.u32_addr[3]);  // v4-mapped
+    }
+    const String to = "http://" + at.toString() + "/";
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", to.c_str());
     return httpd_resp_send(req, nullptr, 0);

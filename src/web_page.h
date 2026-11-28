@@ -1581,7 +1581,7 @@ const H = {
   brightness: 'Master brightness, after the gamma curve (50% looks half as bright). Saved.',
   backup: 'Everything in one file: presets, palettes, Auto, Link, output, layout, network. Load it to set up this or another board.',
   rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips. Then Apply.',
-  restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (hotspot and this page only).',
+  restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (the hotspot as well, for a phone).',
   status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
   auto: 'Presets change by themselves, every so many seconds or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
   autoEvery: 'How often Auto changes preset: seconds, or bars on the beat grid.',
@@ -1752,7 +1752,7 @@ function draw() {
   onb.onclick = () => { S.on = !S.on; post('/api/set', {on: S.on}); draw(); };
   app.append(h('div', {className: 'top'}, h('h1', {textContent: 'beamLED'}), onb));
   app.append(h('div', {className: 'conn', id: 'status'}));  // only when the board can't be reached
-  if (S.configMode) app.append(h('div', {className: 'conn', textContent: 'Config mode: hotspot and this page only, the lights get no data. Restart (at the bottom) to run normally.'}));
+  if (S.configMode) app.append(h('div', {className: 'conn', textContent: 'Config mode: the hotspot is on as well as Ethernet; the lights run as normal. Restart (at the bottom) to run without WiFi.'}));
 
   app.append(heading('Preview', H.preview));
   const diffuse = h('input', {type: 'checkbox', checked: !pvBare});
@@ -1930,7 +1930,7 @@ function networkCard() {
     field('IP address', fb, H.fallback), field('Subnet mask', mask, H.netMask), field('Gateway', gw, H.gateway),
     field('Name', name, H.netName), field('Hotspot password', ap, H.apPass),
     h('div', {className: 'btns', style: 'justify-content:flex-end'}, save), msg,
-    h('p', {className: 'hint', textContent: 'Ethernet only. Automatic: DHCP first; with no answer after 10 s the IP address above is used. Fixed: that address at once. No WiFi in normal running. Hold the button on the board while it powers up for config mode: a hotspot named after the board with this page at http://192.168.4.1, and no light output until the next restart.'}));
+    h('p', {className: 'hint', textContent: 'Ethernet only. Automatic: DHCP first; with no answer after 10 s the IP address above is used. Fixed: that address at once. No WiFi in normal running. Hold the button on the board while it powers up for config mode: a hotspot named after the board with this page at http://192.168.4.1, next to Ethernet and the lights as normal, until the next restart.'}));
 }
 
 // Settings file: download everything as one file, or load one (it replaces everything, then the

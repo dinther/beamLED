@@ -23,8 +23,10 @@ static const uint32_t DHCP_TIMEOUT_MS = 10000;
 static const uint32_t DHCP_PROBE_INTERVAL_MS = 15000;
 // Once someone may have configured against the fallback address, it must not move
 static const uint32_t DHCP_GRACE_MS = 120000;
-// Config mode (button held at power-on): the hotspot and the web server only, no Ethernet.
-// Otherwise WiFi never starts at all: on this board the hotspot jammed while Ethernet ran.
+// Config mode (button held at power-on): everything as normal (Ethernet, Art-Net) plus the hotspot,
+// so a phone can set up a board whose only cable goes to the lights (as LaserBoks). Ableton Link
+// stays off meanwhile. Otherwise WiFi never starts at all. (Once, the hotspot jammed while
+// Ethernet ran on this board: watch for it.)
 static bool configMode = false;
 
 static Preferences prefs;
@@ -272,14 +274,13 @@ bool netCanSend() { return linkUp && gotIp; }
 // Somewhere to serve the web page: an address on the cable, or the config-mode hotspot
 bool netServing() { return netCanSend() || hotspotUp; }
 
-// Art-Net only goes out over the cable: outside config mode there is no WiFi at all
-bool netCanSendTo(IPAddress) { return !configMode && linkUp && gotIp; }
+// Art-Net only goes out over the cable (also in config mode: the hotspot is for the page)
+bool netCanSendTo(IPAddress) { return linkUp && gotIp; }
 
-// Address the web page is reachable on right now
-IPAddress netCurrentIp() { return configMode ? WiFi.softAPIP() : ETH.localIP(); }
+// Address the web page is reachable on right now: Ethernet, else the hotspot
+IPAddress netCurrentIp() { return !netCanSend() && hotspotUp ? WiFi.softAPIP() : ETH.localIP(); }
 
 String netModeText() {
-    if (configMode) return "config mode: hotspot only, no Art-Net (restart to run)";
     if (!linkUp) return "no cable";
     if (usingFallback)
         return "Ethernet " + ETH.localIP().toString() + (netSettings.fixedIp ? " (fixed)" : " (fallback)");
@@ -288,7 +289,7 @@ String netModeText() {
 
 String netWifiText() {
     if (!configMode) return "off (hold the button at power-on for the hotspot)";
-    return "hotspot " + netSettings.name + " at " + WiFi.softAPIP().toString() + ", " +
+    return "config mode, hotspot " + netSettings.name + " at " + WiFi.softAPIP().toString() + ", " +
            String(WiFi.softAPgetStationNum()) + " connected";
 }
 
@@ -297,11 +298,9 @@ String netWifiText() {
 static void startServicesOnce() {
     if (servicesStarted || !(gotIp || hotspotUp)) return;
     servicesStarted = true;
-    if (configMode) {  // the web server only (osc.cpp starts it)
+    if (configMode)
         Serial.printf("Config mode: web interface on hotspot \"%s\", http://%s\n", netSettings.name.c_str(),
                       WiFi.softAPIP().toString().c_str());
-        return;
-    }
     if (MDNS.begin(netSettings.name.c_str())) MDNS.addService("http", "tcp", 80);
     ArduinoOTA.setHostname(netSettings.name.c_str());
     ArduinoOTA.setMdnsEnabled(false);  // mDNS already started above
@@ -326,9 +325,8 @@ void netBegin(bool config) {
     WiFi.persistent(false);  // the network lives in our own settings
     WiFi.mode(WIFI_OFF);
     if (configMode) {
-        Serial.println("Config mode (button held at power-on): hotspot and web page only");
+        Serial.println("Config mode (button held at power-on): hotspot plus Ethernet as normal");
         startHotspot();
-        return;
     }
     ETH.begin();  // pins and PHY come from the wt32-eth01 board variant
 }
@@ -336,11 +334,7 @@ void netBegin(bool config) {
 bool netConfigMode() { return configMode; }
 
 void netLoop() {
-    if (configMode) {
-        hotspotDns.processNextRequest();
-        startServicesOnce();
-        return;
-    }
+    if (configMode) hotspotDns.processNextRequest();
     checkDhcpFallback();
     if (dhcpRestartRequested) restartDhcp();
     probeForDhcpServer();

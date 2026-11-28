@@ -193,8 +193,9 @@ palettes is set on the web page. The tempo isn't on OSC: Ableton Link moves it b
   192.168.0.10/24; empty = automatic 169.254.x.x). A DHCP server that turns up
   within 2 minutes still wins.
 - **No WiFi in normal running.** Hold the button while the board powers up for **config mode**: a
-  hotspot named after the board with the web page at `http://192.168.4.1`, and nothing else (no
-  Ethernet, no Art-Net, no Ableton Link). Restart from the page, or power it up again, to run.
+  hotspot named after the board with the web page at `http://192.168.4.1`, next to Ethernet and
+  Art-Net as normal (Ableton Link stays off). Restart from the page, or power it up again, to run
+  without WiFi.
 - **Art-Net only over the cable.**
 - `http://<name>.local` over mDNS; firmware updates over the network.
 
