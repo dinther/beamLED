@@ -1580,7 +1580,7 @@ const H = {
   on: 'Lights on or off, with a 1 s fade. Same as a long press of the button.',
   brightness: 'Master brightness, after the gamma curve (50% looks half as bright). Saved.',
   backup: 'Everything in one file: presets, palettes, Auto, Link, output, layout, network. Load it to set up this or another board.',
-  rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips. Then Apply.',
+  rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips.',
   restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (the hotspot as well, for a phone).',
   status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
   auto: 'Presets change by themselves, every so many seconds or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
@@ -1672,7 +1672,7 @@ const H = {
   measured: 'Use the uneven row positions built into the firmware (when the row count matches).',
   rowUni: 'Start universe of each row. Over 170 LEDs a row continues into the next universe.',
   fill: 'Number the rows one after another from this universe.',
-  apply: 'Apply and save. A new LED count restarts the board (click twice within 4 s).',
+  restartLeds: 'A new LED count needs a restart: lights out for a few seconds. Click twice.',
   netName: 'Board name: <name>.local, hotspot and update name. After a restart.',
   fallback: 'Automatic: used when no DHCP answers within 10 s. Fixed: always. Empty: 169.254.x.x.',
   ipMode: 'Automatic: DHCP, else the IP below after 10 s. Fixed: always the IP below.',
@@ -1820,19 +1820,28 @@ function draw() {
 
 
 
+// A new LED count waiting for its restart: kept through redraws (the rest of the card is live)
+let layoutCount = null;
 function layoutCard() {
   const L = S.layout;
+  if (layoutCount && layoutCount.nx == L.nx && layoutCount.ny == L.ny) layoutCount = null;
   const num = (v, step) => h('input', {type: 'number', value: v, step, min: 0});
-  const nx = num(L.nx, 1), ny = num(L.ny, 1), len = num(L.length, 0.01);
+  const nx = num(layoutCount ? layoutCount.nx : L.nx, 1), ny = num(layoutCount ? layoutCount.ny : L.ny, 1), len = num(L.length, 0.01);
   // Row spacing in metres; the board keeps it as row spacing ÷ LED spacing (aspect)
   const sp = num(+(L.aspect * L.length / Math.max(1, L.nx)).toFixed(3), 0.001);
-  const aspect = () => +sp.value / (+len.value / Math.max(1, +nx.value));
+  const aspect = n => +sp.value / (+len.value / Math.max(1, n));
   const meas = h('input', {type: 'checkbox', checked: L.measured});
   const info = h('div', {className: 'hint'});
+  const msg = h('div', {className: 'hint'});
   // Start universe per row; a row uses ceil(LEDs per row / 170) universes from there
   const uni = L.rowUni.slice();
   const ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR'];
   const ord = (L.rowOrder || []).slice();
+  if (layoutCount) {  // rows past the board's own: as typed
+    uni.push(...layoutCount.uni.slice(uni.length));
+    ord.push(...layoutCount.ord.slice(ord.length));
+  }
+  const keep = () => { if (layoutCount) { layoutCount.uni = uni.slice(); layoutCount.ord = ord.slice(); } };
   const orderSel = (v, onch) => {
     const s = tip(h('select', {className: 'ord'}), H.rowOrder);
     ORDERS.forEach((o, k) => s.append(h('option', {value: k, textContent: o, selected: (v || 0) == k})));
@@ -1840,6 +1849,17 @@ function layoutCard() {
     return s;
   };
   const upr = () => Math.max(1, Math.ceil(+nx.value / 170));
+  // Everything but the LED count goes live when a field is left (not on every keystroke: typing 20
+  // passes through 2). Kept in S.layout at once, so a redraw meanwhile shows it.
+  const send = () => {
+    keep();
+    const rows = Math.max(1, Math.min(64, +ny.value || 1));
+    const o = {length: +len.value, aspect: aspect(L.nx), measured: meas.checked, rowUni: uni.slice(0, rows), rowOrder: ord.slice(0, rows)};
+    Object.assign(S.layout, o, {rowUni: o.rowUni.slice(0, L.ny), rowOrder: o.rowOrder.slice(0, L.ny)});
+    msg.textContent = '';
+    post('/api/layout', o).then(r => { if (r && r.layout) { S.layout = r.layout; redraw(); } })
+      .catch(e => { msg.textContent = e.message; });
+  };
   const grid = tip(h('div', {className: 'unis'}), H.rowUni);
   const table = () => {
     const rows = Math.max(1, Math.min(64, +ny.value || 1));
@@ -1850,15 +1870,16 @@ function layoutCard() {
       const range = h('span', {className: 'hint'});
       const showRange = () => range.textContent = upr() > 1 ? '–' + (uni[b] + upr() - 1) : '';
       const inp = h('input', {type: 'number', min: 0, max: 32767, step: 1, value: uni[b]});
-      inp.oninput = () => { uni[b] = Math.max(0, Math.round(+inp.value)); showRange(); upd(); };
+      inp.oninput = () => { uni[b] = Math.max(0, Math.round(+inp.value)); keep(); showRange(); upd(); };
+      inp.onchange = send;
       showRange();
-      grid.append(h('label', {}, h('span', {textContent: 'Row ' + (b + 1)}), inp, range, orderSel(ord[b], v => { ord[b] = v; })));
+      grid.append(h('label', {}, h('span', {textContent: 'Row ' + (b + 1)}), inp, range, orderSel(ord[b], v => { ord[b] = v; send(); })));
     }
   };
   const fillFrom = num(uni[0] || 0, 1);
   const fill = button('Fill', H.fill);
-  fill.onclick = () => { for (let b = 0; b < uni.length; b++) uni[b] = +fillFrom.value + b * upr(); table(); upd(); };
-  const allOrd = orderSel(0, v => { for (let b = 0; b < ord.length; b++) ord[b] = v; table(); });
+  fill.onclick = () => { for (let b = 0; b < uni.length; b++) uni[b] = +fillFrom.value + b * upr(); table(); upd(); send(); };
+  const allOrd = orderSel(0, v => { for (let b = 0; b < ord.length; b++) ord[b] = v; table(); send(); });
   const upd = () => {
     const pitch = +len.value / Math.max(1, +nx.value), leds = +nx.value * +ny.value;
     const m = meas.checked && +ny.value == L.measuredRows;
@@ -1869,43 +1890,54 @@ function layoutCard() {
       (leds > L.maxLeds ? ' (max ' + L.maxLeds + ')' : '') + ' · ' + upr() + ' universe' + (upr() > 1 ? 's' : '') +
       ' per row' + (dup.size ? ' · overlapping universes: rows ' + [...dup].join(', ') : '');
   };
-  nx.oninput = () => { table(); upd(); };
-  ny.oninput = () => { table(); upd(); };
-  [len, sp, meas].forEach(e => e.oninput = upd);
-  const apply = button('Apply', H.apply, {className: 'on'});
-  const msg = h('div', {className: 'hint'});
-  // A new LED count restarts the board: the first click warns, a second within 4 s applies
-  let apArmed = 0;
-  const disarm = () => { apArmed = 0; apply.textContent = 'Apply'; apply.className = 'on'; msg.textContent = ''; };
-  apply.onclick = () => {
-    const resize = +nx.value != L.nx || +ny.value != L.ny;
-    if (resize && Date.now() - apArmed > 4000) {
-      apArmed = Date.now();
-      apply.textContent = 'Restart and apply?'; apply.className = 'warn';
-      msg.textContent = 'A new number of LEDs (' + L.nx * L.ny + ' → ' + (+nx.value * +ny.value) +
-        ') restarts the board: the lights go dark for a few seconds. Click again to go ahead.';
-      setTimeout(() => { if (apArmed && Date.now() - apArmed >= 4000) disarm(); }, 4100);
-      return;
-    }
-    apArmed = 0;
-    post('/api/layout', {nx: +nx.value, ny: +ny.value, length: +len.value, aspect: aspect(),
-      measured: meas.checked, rowUni: uni.slice(0, +ny.value), rowOrder: ord.slice(0, +ny.value)})
-    .then(r => {
-      if (!r || !r.restarting) return useState(r);
-      apply.disabled = true;  // another LED count: the board restarts with it (this page reconnects)
-      apply.textContent = 'Restarting…';
-      msg.textContent = 'Restarting with ' + (+nx.value * +ny.value) + ' LEDs… the page reconnects by itself.';
-    }).catch(e => { msg.textContent = e.message; });
+  // A new LED count restarts the board (every buffer set up afresh at its size): a button of its
+  // own, clicked twice within 4 s
+  const restartBox = h('div');
+  let rsArmed = 0;
+  const restartRow = () => {
+    const n = +nx.value, m = +ny.value, leds = n * m;
+    const rs = button('Restart with ' + leds + ' LEDs', H.restartLeds);
+    const row = h('div', {className: 'row'}, h('label'), rs);
+    rs.onclick = () => {
+      if (Date.now() - rsArmed > 4000) {
+        rsArmed = Date.now();
+        rs.textContent = 'Restart now?';
+        setTimeout(() => { if (rsArmed && Date.now() - rsArmed >= 4000) { rsArmed = 0; restartRow(); } }, 4100);
+        return;
+      }
+      rsArmed = 0;
+      rs.disabled = true; rs.textContent = 'Restarting…';
+      post('/api/layout', {nx: n, ny: m, length: +len.value, aspect: aspect(n), measured: meas.checked,
+        rowUni: uni.slice(0, m), rowOrder: ord.slice(0, m)})
+      .then(r => {
+        if (!r || !r.restarting) { layoutCount = null; return useState(r); }
+        S.rev = -1;  // the board counts its changes from 0 again: fetch its state once it is back
+        msg.textContent = 'Restarting with ' + leds + ' LEDs… the page reconnects by itself.';
+      }).catch(e => { msg.textContent = e.message; restartRow(); });
+    };
+    if (n == L.nx && m == L.ny) off(row, 'change LEDs per row or Rows first.');
+    else if (!(n >= 1 && m >= 1) || leds > L.maxLeds) off(row, 'at most ' + L.maxLeds + ' LEDs.');
+    else rs.className = 'warn';  // red while there is a new count to restart with
+    restartBox.replaceChildren(row);
   };
+  const count = () => {
+    rsArmed = 0;
+    layoutCount = +nx.value != L.nx || +ny.value != L.ny ? {nx: +nx.value, ny: +ny.value} : null;
+    table(); keep(); upd(); restartRow();
+  };
+  nx.oninput = count;
+  ny.oninput = count;
+  [len, sp, meas].forEach(e => { e.oninput = upd; e.onchange = send; });
   table();
   upd();
+  restartRow();
   return h('div', {className: 'card'},
-    field('LEDs per row', nx, H.nx), field('Rows', ny, H.ny), field('Row length (m)', len, H.len),
+    field('LEDs per row', nx, H.nx), field('Rows', ny, H.ny), restartBox, field('Row length (m)', len, H.len),
     field('Row spacing (m)', sp, H.rowSpacing),
     field('Measured rows', meas, H.measured),
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Row universes'}), h('span', {className: 'hint', textContent: 'consecutive from'}), fillFrom, fill), H.rowUni),
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Colour order'}), h('span', {className: 'hint', textContent: 'all rows'}), allOrd), H.rowOrder),
-    grid, info, h('div', {className: 'row'}, h('label'), apply), msg);
+    grid, info, msg);
 }
 
 function networkCard() {
