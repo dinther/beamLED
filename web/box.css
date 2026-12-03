@@ -5,6 +5,8 @@ h2.folded::before{transform:rotate(-90deg)}
 @media (prefers-reduced-motion:reduce){h2::before{transition:none}}
 button:disabled{opacity:.4;cursor:default}
 .top button{min-width:72px}
+.tabs{display:flex;gap:6px;margin:10px 0 4px}
+.tabs button{flex:1;padding:8px}
 .row output{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
 .row label .mus{display:block;font-size:11px;color:var(--acc);opacity:.8;white-space:nowrap}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}

@@ -106,6 +106,8 @@ h2.folded::before{transform:rotate(-90deg)}
 @media (prefers-reduced-motion:reduce){h2::before{transition:none}}
 button:disabled{opacity:.4;cursor:default}
 .top button{min-width:72px}
+.tabs{display:flex;gap:6px;margin:10px 0 4px}
+.tabs button{flex:1;padding:8px}
 .row output{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
 .row label .mus{display:block;font-size:11px;color:var(--acc);opacity:.8;white-space:nowrap}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
@@ -1664,6 +1666,8 @@ const H = {
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
   latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
+  tabShow: 'What plays: preview, brightness, presets, palettes.',
+  tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
   nx: 'LEDs per row.',
   ny: 'Rows.',
@@ -1740,6 +1744,31 @@ function sparkleRows(p, ef) {
   rows.push(stepRow);
   return rows;
 }
+// Two tabs: Show (what is played) and Config (setting the box up). Only the chosen tab's sections
+// are on the page; Status is on both. The choice and each tab's scroll position are kept.
+let tab = 'show';
+try { if (localStorage.getItem('beamled.tab') == 'config') tab = 'config'; } catch (e) {}
+const tabScroll = {};
+function tabBar() {
+  const mk = (k, text, help) => {
+    const b = button(text, help, {className: tab == k ? 'on' : ''});
+    b.setAttribute('aria-pressed', tab == k ? 'true' : 'false');
+    b.onclick = () => {
+      if (tab == k) return;
+      tabScroll[tab] = scrollY;
+      tab = k;
+      try { localStorage.setItem('beamled.tab', k); } catch (e) {}
+      draw();
+      scrollTo(0, tabScroll[k] || 0);
+    };
+    return b;
+  };
+  return h('div', {className: 'tabs'}, mk('show', 'Show', H.tabShow), mk('config', 'Config', H.tabConfig));
+}
+// A value pushed by the board: moved in place on the Show tab (where its slider is); on Config
+// it is only kept (no redraw for a slider that isn't there)
+const moveShown = (k, v) => { if (tab == 'show') moveSlider(k, v); };
+
 function draw() {
   hideTip();
   sliders = {};
@@ -1754,61 +1783,63 @@ function draw() {
   app.append(h('div', {className: 'conn', id: 'status'}));  // only when the board can't be reached
   if (S.configMode) app.append(h('div', {className: 'conn', textContent: 'Config mode: the hotspot is on as well as Ethernet; the lights run as normal. Restart (at the bottom) to run without WiFi.'}));
 
-  app.append(heading('Preview', H.preview));
-  const diffuse = h('input', {type: 'checkbox', checked: !pvBare});
-  diffuse.onchange = () => {
-    pvBare = !diffuse.checked;
-    try { localStorage.setItem('beamled.pvlook', pvBare ? 'bare' : 'diffused'); } catch (e) {}
-  };
-  const look = field('Diffuse', diffuse, H.previewLook);
-  const pin = button('📌', H.previewPin, {className: 'pv-pin' + (pvPinned ? ' on' : '')});
-  pin.setAttribute('aria-label', pvPinned ? 'Unpin the preview' : 'Pin the preview');
-  pin.setAttribute('aria-pressed', pvPinned ? 'true' : 'false');
-  pin.onclick = () => {
-    pvPinned = !pvPinned;
-    try { localStorage.setItem('beamled.pvpin', pvPinned ? '1' : ''); } catch (e) {}
-    draw();
-  };
-  app.append(h('div', {className: 'card pv-card' + (pvPinned ? ' pinned' : '')}, h('canvas', {id: 'pv'}),
-    h('div', {className: 'pv-bar'}, look, pin)));
+  app.append(tabBar());
+  if (tab == 'show') {
+    app.append(heading('Preview', H.preview));
+    const diffuse = h('input', {type: 'checkbox', checked: !pvBare});
+    diffuse.onchange = () => {
+      pvBare = !diffuse.checked;
+      try { localStorage.setItem('beamled.pvlook', pvBare ? 'bare' : 'diffused'); } catch (e) {}
+    };
+    const look = field('Diffuse', diffuse, H.previewLook);
+    const pin = button('📌', H.previewPin, {className: 'pv-pin' + (pvPinned ? ' on' : '')});
+    pin.setAttribute('aria-label', pvPinned ? 'Unpin the preview' : 'Pin the preview');
+    pin.setAttribute('aria-pressed', pvPinned ? 'true' : 'false');
+    pin.onclick = () => {
+      pvPinned = !pvPinned;
+      try { localStorage.setItem('beamled.pvpin', pvPinned ? '1' : ''); } catch (e) {}
+      draw();
+    };
+    app.append(h('div', {className: 'card pv-card' + (pvPinned ? ' pinned' : '')}, h('canvas', {id: 'pv'}),
+      h('div', {className: 'pv-bar'}, look, pin)));
 
-  app.append(h('div', {className: 'card'},
-    Object.assign(slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
-      v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'), {id: 'brightnessRow'}),
-    slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
-      v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
-    lockRow(), ...sparkleRows(p, ef)));
-  app.lastChild.dataset.nofold = '';  // the controls under the preview: not part of its section
-
-
-  app.append(...presetsSection(), ...presetCard());
-
-  app.append(...palettesSection());
+    app.append(h('div', {className: 'card'},
+      Object.assign(slider('Brightness', 0, 255, 1, S.brightness, v => Math.round(v / 2.55) + '%',
+        v => { S.brightness = v; liveSend('/beamled/brightness', v / 255, () => post('/api/set', {brightness: v}), true); }, H.brightness, 'brightness'), {id: 'brightnessRow'}),
+      slider('Effect brightness', 0, 255, 1, S.effectBrightness == null ? 255 : S.effectBrightness, v => Math.round(v / 2.55) + '%',
+        v => { S.effectBrightness = v; liveSend('/beamled/effect_brightness', v / 255, () => post('/api/set', {effectBrightness: v}), true); }, H.effectBrightness, 'effectBrightness'),
+      lockRow(), ...sparkleRows(p, ef)));
+    app.lastChild.dataset.nofold = '';  // the controls under the preview: not part of its section
 
 
-  app.append(h('h2', {textContent: 'Output'}));
-  const tgt = h('input', {type: 'text', value: S.target});
-  tgt.onchange = () => post('/api/set', {target: tgt.value.trim()}).then(() => { S.target = tgt.value.trim(); });
-  app.append(h('div', {className: 'card'},
-    field('Art-Net to', tgt, H.target),
-    slider('Gamma', 1, 3, 0.1, S.gamma, v => v.toFixed(1), v => { S.gamma = v; throttle('g', () => post('/api/set', {gamma: v})); }, H.gamma)));
+    app.append(...presetsSection(), ...presetCard());
 
-  app.append(h('h2', {textContent: 'Tempo'}));
-  app.append(linkCard());
-  app.append(heading('Music in', H.music));
-  app.append(musicCard());
+    app.append(...palettesSection());
+  } else {
+    app.append(h('h2', {textContent: 'Output'}));
+    const tgt = h('input', {type: 'text', value: S.target});
+    tgt.onchange = () => post('/api/set', {target: tgt.value.trim()}).then(() => { S.target = tgt.value.trim(); });
+    app.append(h('div', {className: 'card'},
+      field('Art-Net to', tgt, H.target),
+      slider('Gamma', 1, 3, 0.1, S.gamma, v => v.toFixed(1), v => { S.gamma = v; throttle('g', () => post('/api/set', {gamma: v})); }, H.gamma)));
 
-  app.append(heading('OSC', H.osc));
-  app.append(tip(h('div', {className: 'card'}, h('div', {className: 'hint', id: 'osc'})), H.osc));
+    app.append(h('h2', {textContent: 'Tempo'}));
+    app.append(linkCard());
+    app.append(heading('Music in', H.music));
+    app.append(musicCard());
 
-  app.append(h('h2', {textContent: 'Layout'}));
-  app.append(layoutCard());
+    app.append(heading('OSC', H.osc));
+    app.append(tip(h('div', {className: 'card'}, h('div', {className: 'hint', id: 'osc'})), H.osc));
 
-  app.append(h('h2', {textContent: 'Network'}));
-  app.append(networkCard());
+    app.append(h('h2', {textContent: 'Layout'}));
+    app.append(layoutCard());
 
-  app.append(heading('Settings file', H.backup));
-  app.append(backupCard());
+    app.append(h('h2', {textContent: 'Network'}));
+    app.append(networkCard());
+
+    app.append(heading('Settings file', H.backup));
+    app.append(backupCard());
+  }
 
   app.append(...statusSection([['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'],
     ['wifi', 'WiFi'], ['link', 'Ableton Link'], ['heap', 'Free memory']]));
@@ -2082,9 +2113,9 @@ function oscValue(addr, v) {
   const a = addr.split('/');
   if (a[1] != 'beamled' || !S) return;
   if (a.length == 3) {
-    if (a[2] == 'brightness') { S.brightness = Math.round(v * 255); moveSlider('brightness', S.brightness); }
-    else if (a[2] == 'effect_brightness') { S.effectBrightness = Math.round(v * 255); moveSlider('effectBrightness', S.effectBrightness); }
-    else if (a[2] == 'sparkle_brightness') { S.sparkleBrightness = Math.round(v * 255); moveSlider('sparkleBrightness', S.sparkleBrightness); }
+    if (a[2] == 'brightness') { S.brightness = Math.round(v * 255); moveShown('brightness', S.brightness); }
+    else if (a[2] == 'effect_brightness') { S.effectBrightness = Math.round(v * 255); moveShown('effectBrightness', S.effectBrightness); }
+    else if (a[2] == 'sparkle_brightness') { S.sparkleBrightness = Math.round(v * 255); moveShown('sparkleBrightness', S.sparkleBrightness); }
     else if (a[2] == 'on') { if (S.on != v) { S.on = v; redraw(); } }
     else if (a[2] == 'preset') {
       // a preset this page doesn't have yet (one was just added): fetch the list first
@@ -2093,14 +2124,14 @@ function oscValue(addr, v) {
     }
     else if (a[2] == 'link') { if (S.link.enabled != v) { S.link.enabled = v; redraw(); } }
     else if (a[2] == 'auto') { if (S.auto && S.auto.enabled != v) { S.auto.enabled = v; redraw(); } }
-    else if (S.sparkle && a[2] == 'sparkle') { S.sparkle.amount = v; moveSlider('sparkle', v); }
+    else if (S.sparkle && a[2] == 'sparkle') { S.sparkle.amount = v; moveShown('sparkle', v); }
     else if (S.sparkle && a[2] == 'sparkle_timing') { if (S.sparkle.beat != v) { S.sparkle.beat = v; redraw(); } }
     else if (S.sparkle && a[2] == 'sparkle_burst') { if (S.sparkle.burst != !!v) { S.sparkle.burst = !!v; redraw(); } }
     else if (S.sparkle && a[2] == 'sparkle_colour') { if (S.sparkle.colour != v) { S.sparkle.colour = v; redraw(); } }
     else if (a[2] == 'palette') { if (S.paletteLock != v - 1) { S.paletteLock = v - 1; redraw(); } }
-    else if (S.sparkle && a[2] == 'sparkle_time') { S.sparkle.time = v; moveSlider('sparkleTime', v); }
+    else if (S.sparkle && a[2] == 'sparkle_time') { S.sparkle.time = v; moveShown('sparkleTime', v); }
     else if (S.sparkle && a[2] == 'sparkle_through') { if (S.sparkle.through != !!v) { S.sparkle.through = !!v; redraw(); } }
-    else if (S.sparkle && a[2] == 'sparkle_colour_step') { S.sparkle.step = v; moveSlider('sparkleStep', Math.cbrt(v)); }
+    else if (S.sparkle && a[2] == 'sparkle_colour_step') { S.sparkle.step = v; moveShown('sparkleStep', Math.cbrt(v)); }
     else if (/^slider\d$/.test(a[2])) {  // the playing preset's slider, 0..1 over its range
       const p = S.presets[S.current], j = +a[2].slice(6) - 1, d = p && S.effects[p.effect].params[j];
       if (!d) return;
@@ -2108,7 +2139,7 @@ function oscValue(addr, v) {
       if (d.step >= 1) x = Math.round(x);
       if (Math.abs(x - p.params[j]) < Math.max(d.step, 1e-6) * 0.5) return;  // our own echo
       p.params[j] = x;
-      moveSlider('p' + j, x);
+      moveShown('p' + j, x);
       paramDeps();
       markChanged(S.current);
     }
