@@ -1795,6 +1795,7 @@ function draw() {
 
   app.append(h('h2', {textContent: 'Tempo'}));
   app.append(linkCard());
+  app.append(heading('Music in', H.music));
   app.append(musicCard());
 
   app.append(heading('OSC', H.osc));
