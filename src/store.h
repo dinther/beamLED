@@ -155,7 +155,16 @@ void presetSetFollow(int i, float f);
 bool storeLoad();  // false: nothing saved (or unreadable), the built-in defaults are loaded
 void storeMarkDirty();
 void storePoll();
-uint32_t storeSaves();  // saves since power-up (for wear checks)
+uint32_t storeSaves();
+extern uint8_t presetOrigin[MAX_PRESETS];    // 0 = the user's own, k + 1 = factory preset k
+extern uint8_t paletteOrigin[MAX_PALETTES];  // the same for palettes
+void storeListsAreFactory();  // the lists in RAM are the factory ones: not saved until they change
+bool storeListsSaved();       // the lists are in flash (a presets file exists)
+bool storeOriginsMissing();   // lists loaded from flash without their origins
+bool storeSettingsFound();    // the output settings (target, brightness, gamma) were in flash
+bool storeSaveLists();        // after replacing the lists: saved now (room made if needed); true when all written
+uint32_t storeSaveFails();        // flash writes refused since power-up (NVS full)
+const char* storeSaveFailKey();  // the last one's key  // saves since power-up (for wear checks)
 uint32_t storeMarks();  // changes marked for saving since power-up
 int32_t storeDirtyMs(); // ms since the last change waiting to be saved, -1 = nothing waiting
 void storeSaveLayout();

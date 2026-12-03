@@ -167,7 +167,7 @@ int32_t storeDirtyMs() { return dirty ? (int32_t)(millis() - dirtyAt) : -1; }
 // Flash wears with every page NVS erases, and NVS erases a page each time a save fills one. So a
 // save writes only what changed since the last: each part is fingerprinted, and a part with the
 // same fingerprint is not written again. Selecting a preset then writes 12 bytes, not 3 KB.
-enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, PART_PSCH, PART_SMAP, NUM_PARTS };
+enum SavePart { PART_PALS, PART_PRES, PART_SET, PART_SYNCS, PART_LINK, PART_AUTO, PART_MOTS, PART_SPARK, PART_LEVELS, PART_STEPS, PART_FADE, PART_PSCH, PART_SMAP, PART_PORIG, PART_LORIG, NUM_PARTS };
 static uint32_t partPrint[NUM_PARTS];
 static bool partKnown[NUM_PARTS];
 static bool verWritten = false;
@@ -179,10 +179,32 @@ static uint32_t fingerprint(const void* data, size_t len) {
 }
 
 // Writes the part unless it is what was written (or loaded) last
+// Where each preset and palette came from: 0 = the user's own, k + 1 = factory item k (built into
+// the firmware). Reset factory presets puts the factory ones back and keeps the user's own.
+uint8_t presetOrigin[MAX_PRESETS];
+uint8_t paletteOrigin[MAX_PALETTES];
+// The presets file: the lists (presets, palettes and all that belongs to them) are written to flash
+// only once they differ from the factory ones they were loaded as. Until then nothing is saved and
+// every start loads the factory lists again.
+static bool listsInFlash = false;
+static bool listsFactory = false;  // the lists in RAM are the factory ones as loaded (fingerprinted)
+static bool originsMissing = false;  // lists loaded without origins: found by name (web.cpp)
+bool storeOriginsMissing() { return originsMissing; }
+static bool settingsFound = false;  // the output settings were in flash
+bool storeSettingsFound() { return settingsFound; }
+static uint32_t saveFails = 0;  // writes NVS refused (full) since power-up, and the last one's key
+static const char* saveFailKey = "";
+uint32_t storeSaveFails() { return saveFails; }
+const char* storeSaveFailKey() { return saveFailKey; }
 static void putPart(SavePart part, const char* key, const void* data, size_t len) {
     const uint32_t h = fingerprint(data, len);
     if (partKnown[part] && partPrint[part] == h) return;
-    prefs.putBytes(key, data, len);
+    if (prefs.putBytes(key, data, len) != len) {  // NVS full: left as it was, tried again at the next save
+        saveFails++;
+        saveFailKey = key;
+        Serial.printf("Settings: %s (%u bytes) not saved\n", key, (unsigned)len);
+        return;
+    }
     partPrint[part] = h;
     partKnown[part] = true;
 }
@@ -202,6 +224,8 @@ static void rememberSaved() {
     partPrint[PART_SMAP] = fingerprint(savedMaps, presetCount * sizeof(PresetMaps));
     partPrint[PART_FADE] = fingerprint(&switchFadeBeats, sizeof(switchFadeBeats));
     partPrint[PART_PSCH] = fingerprint(paletteVibes, paletteCount * sizeof(uint16_t));  // the vibes
+    partPrint[PART_PORIG] = fingerprint(presetOrigin, presetCount);
+    partPrint[PART_LORIG] = fingerprint(paletteOrigin, paletteCount);
     for (bool& k : partKnown) k = true;
     verWritten = true;
 }
@@ -212,26 +236,65 @@ static void rememberSaved() {
 static const uint8_t PARAM_ORDER = 4;
 static bool orderWritten = false;
 
+// The parts that make the presets file
+struct ListPart {
+    SavePart part;
+    const char* key;
+    const void* data;
+    size_t len;
+};
+static int listParts(ListPart* o) {
+    int n = 0;
+    o[n++] = {PART_PALS, "palsm", palettes, paletteCount * sizeof(Palette)};  // a list, as the presets
+    o[n++] = {PART_PRES, "pres", savedPresets, presetCount * sizeof(Preset)};
+    o[n++] = {PART_SYNCS, "syncs", savedSync, presetCount * sizeof(PresetSync)};
+    o[n++] = {PART_MOTS, "mots", savedMotion, presetCount * sizeof(Motion) * MOTIONS};
+    o[n++] = {PART_STEPS, "steps", savedSteps, presetCount * sizeof(Steps)};
+    o[n++] = {PART_SMAP, "smap", savedMaps, presetCount * sizeof(PresetMaps)};
+    o[n++] = {PART_PSCH, "pvibes", paletteVibes, paletteCount * sizeof(uint16_t)};
+    o[n++] = {PART_PORIG, "porig", presetOrigin, (size_t)presetCount};
+    o[n++] = {PART_LORIG, "lorig", paletteOrigin, (size_t)paletteCount};
+    return n;
+}
+static const int MAX_LIST_PARTS = 9;
+
+void storeListsAreFactory() {
+    ListPart lp[MAX_LIST_PARTS];
+    const int n = listParts(lp);
+    for (int k = 0; k < n; k++) {
+        partPrint[lp[k].part] = fingerprint(lp[k].data, lp[k].len);
+        partKnown[lp[k].part] = true;
+    }
+    listsInFlash = false;
+    listsFactory = true;
+}
+
+bool storeListsSaved() { return listsInFlash; }
+
 static void save() {
     saves++;
+    ListPart lp[MAX_LIST_PARTS];
+    const int nlp = listParts(lp);
+    if (!listsInFlash && listsFactory)  // the factory lists: written (all of them) once one differs
+        for (int k = 0; k < nlp; k++)
+            if (fingerprint(lp[k].data, lp[k].len) != partPrint[lp[k].part]) {
+                for (int j = 0; j < nlp; j++) partKnown[lp[j].part] = false;
+                listsInFlash = true;
+                break;
+            }
     prefs.begin("beamled", false);
     if (!verWritten) {
         prefs.putUInt("ver", SCHEMA);
         verWritten = true;
     }
-    putPart(PART_PALS, "palsm", palettes, paletteCount * sizeof(Palette));  // a list, as the presets
-    putPart(PART_PRES, "pres", savedPresets, presetCount * sizeof(Preset));
+    if (listsInFlash)
+        for (int k = 0; k < nlp; k++) putPart(lp[k].part, lp[k].key, lp[k].data, lp[k].len);
     putPart(PART_SET, "set", &settings, sizeof(settings));
-    putPart(PART_SYNCS, "syncs", savedSync, presetCount * sizeof(PresetSync));
     putPart(PART_LINK, "link", &linkSettings, sizeof(linkSettings));
     putPart(PART_AUTO, "auto", &autoSettings, sizeof(autoSettings));
-    putPart(PART_MOTS, "mots", savedMotion, presetCount * sizeof(Motion) * MOTIONS);
     putPart(PART_SPARK, "spark", &sparkleSettings, sizeof(sparkleSettings));
     putPart(PART_LEVELS, "lvl", &levels, sizeof(levels));
-    putPart(PART_STEPS, "steps", savedSteps, presetCount * sizeof(Steps));
-    putPart(PART_SMAP, "smap", savedMaps, presetCount * sizeof(PresetMaps));
     putPart(PART_FADE, "fade", &switchFadeBeats, sizeof(switchFadeBeats));
-    putPart(PART_PSCH, "pvibes", paletteVibes, paletteCount * sizeof(uint16_t));
     if (prefs.isKey("pvibes") && prefs.isKey("pvibe")) prefs.remove("pvibe");  // the stretches from before
     if (!orderWritten) {  // after the presets and motions in that order
         prefs.putUChar("pord", PARAM_ORDER);
@@ -268,9 +331,10 @@ bool storeLoad() {
     const bool pal5 = pal5Len >= sizeof(PaletteV2) && pal5Len % sizeof(PaletteV2) == 0 &&
                       pal5Len / sizeof(PaletteV2) <= MAX_PALETTES;
     const bool palOld = !palM && !palList && !pal5 && prefs.isKey("pal") && prefs.getBytesLength("pal") == 8 * sizeof(PaletteV1);
-    const bool ok = prefs.getUInt("ver", 0) == SCHEMA &&
-                    (palM || palList || pal5 || palOld) &&
-                    prefs.getBytesLength("set") == sizeof(settings) && (list || old);
+    const bool ok = prefs.getUInt("ver", 0) == SCHEMA && (palM || palList || pal5 || palOld) && (list || old);
+    // Output (target, brightness, gamma) and the preset playing: kept whether or not presets are
+    settingsFound = prefs.isKey("set") && prefs.getBytesLength("set") == sizeof(settings);
+    if (settingsFound) prefs.getBytes("set", &settings, sizeof(settings));
     if (ok) {
         if (palM) {
             paletteCount = palMLen / sizeof(Palette);
@@ -317,7 +381,6 @@ bool storeLoad() {
                 paletteEvenStops(palettes[k]);
             }
         }
-        prefs.getBytes("set", &settings, sizeof(settings));
         presetCount = list ? listLen / sizeof(Preset) : OLD_PRESETS;
         prefs.getBytes(list ? "pres" : "pre", presets, presetCount * sizeof(Preset));
         const char* syncKey = list ? "syncs" : "sync";
@@ -451,6 +514,18 @@ bool storeLoad() {
         prefs.getBytes("steps", presetSteps, presetCount * sizeof(Steps));
         stepsMissing = false;
     }
+    // Origins: missing (or not matching the lists) is left to storeOriginsMissing (by name)
+    memset(presetOrigin, 0, sizeof(presetOrigin));
+    memset(paletteOrigin, 0, sizeof(paletteOrigin));
+    originsMissing = ok;
+    if (ok && prefs.isKey("porig") && prefs.getBytesLength("porig") == (size_t)presetCount &&
+        prefs.isKey("lorig") && prefs.getBytesLength("lorig") == (size_t)paletteCount) {
+        prefs.getBytes("porig", presetOrigin, presetCount);
+        prefs.getBytes("lorig", paletteOrigin, paletteCount);
+        originsMissing = false;
+    }
+    listsInFlash = ok;
+    listsFactory = false;
     // Presets saved in the sliders' old order and in metres: moved to the order now, then to %,
     // once (and saved so)
     const uint8_t pord = ok ? prefs.getUChar("pord", 1) : PARAM_ORDER;
@@ -614,6 +689,28 @@ bool presetFresh(int i) { return i >= 0 && i < presetCount && fresh[i]; }
 
 void storeSaveNow() { save(); }
 
+// After the lists were replaced as a whole (Reset factory presets, a loaded presets file): saved at
+// once. With the flash too full to write them next to their old copies, the old copies go first.
+// True when everything was written.
+bool storeSaveLists() {
+    listsFactory = false;
+    listsInFlash = true;
+    const uint32_t fails = saveFails;
+    save();
+    if (saveFails == fails) return true;
+    ListPart lp[MAX_LIST_PARTS];
+    const int nlp = listParts(lp);
+    prefs.begin("beamled", false);
+    for (int k = 0; k < nlp; k++) {
+        prefs.remove(lp[k].key);
+        partKnown[lp[k].part] = false;
+    }
+    prefs.end();
+    const uint32_t again = saveFails;
+    save();
+    return saveFails == again;
+}
+
 void presetSaveAll() {
     for (int i = 0; i < presetCount; i++) presetSave(i, true);
 }
@@ -662,6 +759,7 @@ int presetAdd(int from) {
     for (int m = 0; m < MOTIONS; m++) presetMotion[i][m] = presetMotion[from][m];
     presetSteps[i] = presetSteps[from];
     presetMaps[i] = presetMaps[from];
+    presetOrigin[i] = 0;  // a copy is the user's own
     fresh[i] = true;
     autoSettings.skip &= ~(1u << i);  // a new preset is in Auto
     savedPresets[i] = presets[i];  // a new preset is saved as it is
@@ -690,8 +788,10 @@ bool presetDelete(int i) {
         savedSteps[k] = savedSteps[k + 1];
         presetMaps[k] = presetMaps[k + 1];
         savedMaps[k] = savedMaps[k + 1];
+        presetOrigin[k] = presetOrigin[k + 1];
     }
     presetCount--;
+    presetOrigin[presetCount] = 0;
     presetSteps[presetCount] = savedSteps[presetCount] = Steps{};
     presetMapsDefault(presetMaps[presetCount]);
     savedMaps[presetCount] = presetMaps[presetCount];
@@ -715,6 +815,7 @@ bool presetMove(int from, int to) {
     const PresetMaps mp = presetMaps[from], smp = savedMaps[from];
     const Preset p = presets[from], sp = savedPresets[from];
     const PresetSync y = presetSync[from], sy = savedSync[from];
+    const uint8_t org = presetOrigin[from];
     const int d = to > from ? 1 : -1;
     for (int k = from; k != to; k += d) {
         presets[k] = presets[k + d];
@@ -730,8 +831,10 @@ bool presetMove(int from, int to) {
         savedSteps[k] = savedSteps[k + d];
         presetMaps[k] = presetMaps[k + d];
         savedMaps[k] = savedMaps[k + d];
+        presetOrigin[k] = presetOrigin[k + d];
     }
     presets[to] = p;
+    presetOrigin[to] = org;
     presetSteps[to] = st;
     savedSteps[to] = sst;
     presetMaps[to] = mp;
@@ -813,6 +916,7 @@ int paletteAdd(int from) {
     const int k = paletteCount++;
     palettes[k] = palettes[from];
     paletteVibes[k] = paletteVibes[from];
+    paletteOrigin[k] = 0;  // a copy is the user's own
     char name[sizeof(palettes[k].name)];
     snprintf(name, sizeof(name), "%.10s copy", palettes[from].name);
     strlcpy(palettes[k].name, name, sizeof(palettes[k].name));
@@ -824,8 +928,10 @@ int paletteAdd(int from) {
 // numbers of the palettes after it move down by one (in the saved presets too).
 bool paletteDelete(int k) {
     if (paletteCount <= 1 || k < 0 || k >= paletteCount) return false;
-    for (int j = k; j < paletteCount - 1; j++) palettes[j] = palettes[j + 1], paletteVibes[j] = paletteVibes[j + 1];
+    for (int j = k; j < paletteCount - 1; j++)
+        palettes[j] = palettes[j + 1], paletteVibes[j] = paletteVibes[j + 1], paletteOrigin[j] = paletteOrigin[j + 1];
     paletteCount--;
+    paletteOrigin[paletteCount] = 0;
     auto fix = [&](Preset& p) {
         if (p.palette == k) p.palette = 0;
         else if (p.palette > k) p.palette--;

@@ -1,21 +1,24 @@
-"""Builds src/factory_settings.h from a beamLED settings file (the page's Backup, or /api/backup).
+"""Builds src/factory_settings.h from a beamLED presets file (the page's Download presets, or
+/api/presetsfile; an older settings file with presets works too).
 
-A board with nothing saved starts with these presets, palettes, Auto, Sparkle and output levels.
-The file's network, layout, Link and Art-Net target are left out: those belong to an installation.
+A board with no presets file starts with these presets, palettes, Auto, Sparkle and levels, and
+Reset factory presets brings them back. For a site: its set, built into its firmware.
 
-    python scripts/make_factory.py <backup.json>
+    python scripts/make_factory.py <presets.json>
 """
 import json
 import os
 import sys
 
-KEEP = ["beamled", "paramOrder", "current", "output", "auto", "sparkle", "palettes", "presets"]
-PRESET_DROP = ["changed", "fresh", "savedName"]  # state of the board it came from, not settings
+KEEP = ["paramOrder", "current", "output", "effectBrightness", "sparkleBrightness", "auto", "sparkle", "palettes", "presets"]
+PRESET_DROP = ["changed", "fresh", "savedName", "factory"]  # state of the board it came from, not presets
 
 src = json.load(open(sys.argv[1], encoding="utf-8"))
 out = {k: src[k] for k in KEEP if k in src}
 out["output"] = {k: v for k, v in out.get("output", {}).items() if k != "target"}
+out = {"beamled": 1, **out}  # the factory file's mark (as read by the firmware)
 out["presets"] = [{k: v for k, v in p.items() if k not in PRESET_DROP} for p in out["presets"]]
+out["palettes"] = [{k: v for k, v in p.items() if k != "factory"} for p in out["palettes"]]
 text = json.dumps(out, separators=(",", ":"), ensure_ascii=True)
 assert ")json\"" not in text
 

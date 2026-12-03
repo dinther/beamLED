@@ -1481,22 +1481,6 @@ const BOX = {
   levelSlider: {key: 'brightness', min: 0, max: 255, step: 1, value: () => S.brightness, row: () => document.getElementById('brightnessRow')},
   keepOn: 'Keep LEDs on',  // the Music in switch that ignores the director's roles
   factoryPalettes: ['Evening', 'Sunset', 'Forest', 'Fire', 'Warm white', 'Red', 'Rainbow', 'Aurora', 'Deep Sea', 'Embers', 'Dusk', 'Candle', 'Beacon', 'Cloud', 'Black', 'sparkle pop', 'Rocket', 'Pogo', 'Electric', 'Neon', 'Acid', 'Strobe red', 'Gold rush', 'Laser show'],  // src/factory_settings.h's and the club colours
-  // The settings file: everything on the board, network included (so the hotspot password too)
-  file: {
-    key: 'beamled',
-    name: () => N.name || 'beamled',
-    savedNote: 'The file holds the hotspot password.',
-    loadHelp: 'Replaces everything on this board with the file, saves it and restarts. Tap twice.',
-    summary: d => {
-      const o = d.output || {}, n = d.network || {}, y = d.layout || {};
-      return d.presets.length + ' presets, ' + d.palettes.length + ' palettes' +
-        (y.ny ? ', ' + y.ny + ' rows of ' + y.nx + ' LEDs' : '') +
-        (o.target ? ', Art-Net to ' + o.target : '') +
-        (n.fallback != null ? (n.fixed ? ', fixed IP ' : ', fallback IP ') + (n.fallback || 'automatic') : '') +
-        '. Loading replaces everything on this board.';
-    },
-    restore: (d, text) => fetch('/api/restore', {method: 'POST', body: text}).then(r => { if (!r.ok) return r.text().then(t => { throw new Error(t); }); }),
-  },
   effectLabel: 'Effect',
   wsPath: '/',
   switchFade: true,  // presets change with a fade (Auto's Switch fade)
@@ -1581,7 +1565,7 @@ function liveSend(addr, v, fallback, persist) {
 const H = {
   on: 'Lights on or off, with a 1 s fade. Same as a long press of the button.',
   brightness: 'Master brightness, after the gamma curve (50% looks half as bright). Saved.',
-  backup: 'Everything in one file: presets, palettes, Auto, Link, output, layout, network. Load it to set up this or another board.',
+  backup: 'Output, Link, Music in, layout and network (with the hotspot password). Not the presets.',
   rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips.',
   restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (the hotspot as well, for a phone).',
   status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
@@ -1666,8 +1650,12 @@ const H = {
   musicDepth: 'How far the music’s intensity moves Speed, contrast (Dark gaps, Softness) and Background of whatever preset plays. 0 = the preset as it is; 100% = a quarter of the speed in the quietest bars, four times in the fullest; up to 300%. Needs a track with an audio analysis.',
   bpm: 'Tempo. With Link peers it changes everyone’s tempo.',
   latency: 'Frames are drawn this far ahead so beats land on time. Raise it if the lights trail the music.',
+  presetsFile: 'Presets, palettes, Auto and Sparkle. Never layout, output or network.',
+  loadPresets: 'Replaces the presets and palettes with the file’s. Tap twice.',
+  loadSettings: 'Output, Link, Music in, layout and network from the file; presets stay. Restarts. Tap twice.',
+  factoryReset: 'Factory presets and palettes back as built in, deleted ones too. Your own stay.',
   tabShow: 'What plays: preview, brightness, presets, palettes.',
-  tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file.',
+  tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file, presets file.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
   nx: 'LEDs per row.',
   ny: 'Rows.',
@@ -1838,7 +1826,10 @@ function draw() {
     app.append(networkCard());
 
     app.append(heading('Settings file', H.backup));
-    app.append(backupCard());
+    app.append(settingsFileCard());
+
+    app.append(heading('Presets file', H.presetsFile));
+    app.append(presetsFileCard());
   }
 
   app.append(...statusSection([['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'],
@@ -1970,6 +1961,104 @@ function layoutCard() {
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Row universes'}), h('span', {className: 'hint', textContent: 'consecutive from'}), fillFrom, fill), H.rowUni),
     tip(h('div', {className: 'row'}, h('label', {textContent: 'Colour order'}), h('span', {className: 'hint', textContent: 'all rows'}), allOrd), H.rowOrder),
     grid, info, msg);
+}
+
+// Files: the settings (the installation) and the presets (the looks) apart, so loading someone's
+// presets can't break the ceiling
+const fileName = what => (N.name || 'beamled') + '-' + what + '-' + new Date().toISOString().slice(0, 10) + '.json';
+async function download(url, what, msg) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(await r.text());
+    const a = h('a', {href: URL.createObjectURL(new Blob([await r.text()], {type: 'application/json'})), download: fileName(what)});
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msg.textContent = 'Saved.';
+  } catch (e) { msg.textContent = 'Could not download: ' + e.message; }
+}
+// A file input and a load button that asks first (tap twice); check(d) gives the summary or throws
+function loadRow(label, help, check, go, msg) {
+  const file = h('input', {type: 'file', accept: '.json,application/json'});
+  const load = button(label, help);
+  off(load, 'no file chosen.');
+  let data = null, armed = 0;
+  file.onchange = async () => {
+    data = null; load.textContent = label; load.className = ''; off(load, 'no file chosen.');
+    const f = file.files && file.files[0];
+    if (!f) { msg.textContent = ''; return; }
+    try { const d = JSON.parse(await f.text()); msg.textContent = check(d); data = d; on(load); }
+    catch (e) { msg.textContent = 'Can’t use this file: ' + e.message; off(load, 'unusable file.'); }
+  };
+  load.onclick = async () => {
+    if (!data) return;
+    if (Date.now() - armed > 3000) {
+      armed = Date.now(); load.textContent = 'Load now?'; load.className = 'warn';
+      setTimeout(() => { if (Date.now() - armed >= 3000) { load.textContent = label; load.className = ''; } }, 3100);
+      return;
+    }
+    armed = 0;
+    load.disabled = true; load.className = '';
+    try { await go(data, t => { load.textContent = t; }); }
+    catch (e) { msg.textContent = 'Not loaded: ' + e.message; }
+    load.disabled = false; load.textContent = label;
+  };
+  return [field('Load a file', file), h('div', {className: 'btns'}, load)];
+}
+
+function settingsFileCard() {
+  const msg = h('div', {className: 'hint'});
+  const dl = button('Download settings', H.backup);
+  dl.onclick = () => download('/api/backup', 'settings', msg);
+  const KEYS = ['beamled', 'output', 'link', 'music', 'layout', 'network'];
+  const rows = loadRow('Load settings', H.loadSettings, d => {
+    if (d.beamled != 1) throw new Error('not a beamLED settings file');
+    const o = d.output || {}, n = d.network || {}, y = d.layout || {};
+    return (y.ny ? y.ny + ' rows of ' + y.nx + ' LEDs' : 'No layout') + (o.target ? ', Art-Net to ' + o.target : '') +
+      (n.fallback != null ? (n.fixed ? ', fixed IP ' : ', fallback IP ') + (n.fallback || 'automatic') : '') +
+      '. Presets stay as they are.';
+  }, async d => {
+    const o = {};
+    KEYS.forEach(k => { if (d[k] != null) o[k] = d[k]; });  // (a file from before holds presets too: left out)
+    await post('/api/restore', o);
+    S.rev = -1;  // the board restarts and counts its changes from 0: fetch its state once it is back
+    msg.textContent = 'Loaded. The board restarts; this page reconnects by itself.';
+  }, msg);
+  return h('div', {className: 'card'}, h('div', {className: 'btns'}, dl), ...rows, msg);
+}
+
+function presetsFileCard() {
+  const msg = h('div', {className: 'hint'});
+  const dl = button('Download presets', H.presetsFile);
+  dl.onclick = () => download('/api/presetsfile', 'presets', msg);
+  const rows = loadRow('Load presets', H.loadPresets, d => {
+    if (!(d.beamledPresets == 1 || d.beamled == 1) || !Array.isArray(d.presets) || !Array.isArray(d.palettes) || !d.presets.length || !d.palettes.length)
+      throw new Error('no beamLED presets in it');
+    return d.presets.length + ' presets, ' + d.palettes.length + ' palettes. Loading replaces the presets and palettes on this board.';
+  }, async (d, show) => {
+    const head = {};
+    for (const k in d) if (k != 'presets' && k != 'palettes') head[k] = d[k];
+    await post('/api/presetsfile', {begin: head});
+    try {
+      for (let k = 0; k < d.palettes.length; k++) { show('Palette ' + (k + 1) + '…'); await post('/api/presetsfile', {palette: d.palettes[k]}); }
+      for (let i = 0; i < d.presets.length; i++) { show('Preset ' + (i + 1) + ' of ' + d.presets.length + '…'); await post('/api/presetsfile', {preset: d.presets[i]}); }
+    } catch (e) { post('/api/presetsfile', {abort: true}).catch(() => {}); S.rev = -1; throw e; }
+    useState(await post('/api/presetsfile', {end: true}));
+  }, msg);
+  // Reset factory presets: typed, so it never happens by a stray tap
+  const word = h('input', {type: 'text', placeholder: 'type reset', autocomplete: 'off', spellcheck: false});
+  const rs = button('Reset', H.factoryReset);
+  const typed = () => word.value.trim().toLowerCase() == 'reset';
+  const check = () => { if (typed()) { on(rs); rs.className = 'warn'; } else { off(rs, 'type reset first.'); rs.className = ''; } };
+  word.oninput = check;
+  check();
+  rs.onclick = async () => {
+    if (!typed()) return;
+    rs.disabled = true; rs.textContent = 'Resetting…';
+    try { useState(await post('/api/presetsfile', {reset: 'reset'})); }
+    catch (e) { msg.textContent = 'Not reset: ' + e.message; rs.disabled = false; rs.textContent = 'Reset'; }
+  };
+  return h('div', {className: 'card'}, h('div', {className: 'btns'}, dl), ...rows,
+    tip(h('div', {className: 'row'}, h('label', {textContent: 'Factory presets'}), word, rs), H.factoryReset), msg);
 }
 
 function networkCard() {

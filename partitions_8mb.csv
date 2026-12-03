@@ -1,0 +1,8 @@
+# beamLED on an 8 MB WT32-ETH01: two 3 MB app slots (OTA) and 256 KB of settings (NVS) for the
+# presets file. NVS keeps a little RAM per 4 KB page, so it isn't bigger. Needs a USB flash.
+# Name,   Type, SubType,  Offset,   Size
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x300000,
+app1,     app,  ota_1,    0x310000, 0x300000,
+nvs,      data, nvs,      0x610000, 0x40000,
+coredump, data, coredump, 0x650000, 0x10000,

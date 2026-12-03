@@ -491,7 +491,11 @@ void setup() {
     Serial.println("\nbeamLED starting");
     // The button held at power-on: config mode (hotspot and web page only, no Art-Net)
     const bool config = buttonBegin(cfg::BUTTON_PIN);
-    if (!storeLoad() && webLoadFactory()) Serial.println("Factory presets loaded");
+    if (!storeLoad()) {
+        if (webLoadFactory(storeSettingsFound())) Serial.println("No presets file: the factory presets");
+    } else if (storeOriginsMissing()) {
+        webFindOrigins();  // saved before origins: the factory items found by name
+    }
     netLoad();
     musicLoad("beamled");
     musicSetGroup(MUSIC_GROUP_LED);
