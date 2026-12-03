@@ -7,8 +7,11 @@
 #include "layout.h"
 #include "config.h"
 
-constexpr int MAX_PRESETS = 32;  // presets can be added up to this many
-constexpr int MAX_PALETTES = 32;  // palettes can be added up to this many
+// Presets live in flash, one key each; RAM holds a small index of all of them and the most recently
+// used ones whole (the cache). Palettes are small: all in RAM.
+constexpr int MAX_PRESETS = 128;  // presets can be added up to this many
+constexpr int MAX_PALETTES = 64;  // palettes can be added up to this many
+constexpr int PRESET_CACHE = 12;  // presets held whole in RAM (the playing one and any with unsaved edits stay)
 
 struct Preset {
     char name[20];
@@ -76,7 +79,7 @@ struct AutoSettings {
     uint8_t barsExp;  // 0..6 = 1, 2, 4 ... 64 bars
     uint8_t shuffle;  // a random preset each time, not the next
     float seconds;    // the interval in seconds
-    uint32_t skip;    // presets left out, one bit each
+    uint32_t unusedSkip;  // was In Auto, one bit per preset; now in the preset list
 };
 
 // The Sparkle overlay: twinkles on top of whatever preset plays (not on the Sparkle effect, which
@@ -99,29 +102,62 @@ struct LinkSettings {
     float latencyMs;  // frames are rendered this much ahead, to land on the beat at the LEDs
 };
 
-extern Palette palettes[MAX_PALETTES];
+extern Palette* palettes;  // [MAX_PALETTES], from the heap
 extern int paletteCount;  // 1..MAX_PALETTES
 // The vibes each palette fits (music_block.h: a set, bit k for the k-th on the mood ring), saved
 // under "pvibes"; saved as a stretch of the ring before ("pvibe") or as colour schemes ("pscheme"):
 // converted once
 extern uint16_t paletteVibes[MAX_PALETTES];
-extern Preset presets[MAX_PRESETS];
-extern PresetSync presetSync[MAX_PRESETS];
 extern int presetCount;  // 1..MAX_PRESETS
-extern Motion (*presetMotion)[MOTIONS];  // [MAX_PRESETS][MOTIONS], from the heap
 // A step pattern (the Strobe effect's drum machine): lane k's bit s = step s flashes. Every preset
 // has one (kept, unused, when its effect has no steps). Saved under its own key.
 constexpr int SEQ_LANES = 4, SEQ_STEPS = 32;
 struct Steps {
     uint32_t lane[SEQ_LANES];
 };
-extern Steps* presetSteps;  // [MAX_PRESETS], from the heap
 // What the music does to each slider of a preset (slider_map.h), saved with it under "smap"
 struct PresetMaps {
     SliderMap m[MAXP];
 };
-extern PresetMaps* presetMaps;  // [MAX_PRESETS], from the heap
 void presetMapsDefault(PresetMaps& p);
+
+// Everything of one preset: saved as one piece
+struct PresetBody {
+    Preset p;
+    PresetSync sync;
+    Motion motion[MOTIONS];
+    Steps steps;
+    PresetMaps maps;
+};
+void presetBodyDefault(PresetBody& b, const char* name);
+void bodySetCharacter(PresetBody& b, uint8_t bits);  // the preset's own characters (0: its effect's)
+void bodySetFollow(PresetBody& b, float f);
+
+// Preset i as it plays (edits included), from the cache: read from flash when not there. The
+// reference holds until another preset is fetched (it may take this one's place in the cache).
+PresetBody& presetBody(int i);
+// presets[i], presetSync[i], presetMotion[i][m], presetSteps[i], presetMaps[i]: parts of presetBody(i)
+struct PresetList { Preset& operator[](int i) const { return presetBody(i).p; } };
+struct PresetSyncList { PresetSync& operator[](int i) const { return presetBody(i).sync; } };
+using MotionSet = Motion[MOTIONS];
+struct PresetMotionList { MotionSet& operator[](int i) const { return presetBody(i).motion; } };
+struct PresetStepsList { Steps& operator[](int i) const { return presetBody(i).steps; } };
+struct PresetMapsList {
+    PresetMaps& operator[](int i) const { return presetBody(i).maps; }
+    explicit operator bool() const { return true; }
+};
+inline constexpr PresetList presets{};
+inline constexpr PresetSyncList presetSync{};
+inline constexpr PresetMotionList presetMotion{};
+inline constexpr PresetStepsList presetSteps{};
+inline constexpr PresetMapsList presetMaps{};
+
+// From the index, without fetching the preset (its edits when it has any)
+const char* presetName(int i);
+uint8_t presetEffectOf(int i);
+bool presetCached(int i);
+// A copy of preset i as it plays, without changing the cache (the presets file)
+void presetPeek(int i, PresetBody& out);
 // A pattern to start from when a preset turns to an effect with steps and has none
 void stepsDefault(Steps& s);
 extern Settings settings;
@@ -141,7 +177,9 @@ extern Levels levels;
 // Palette lock: -1 = every preset plays its own palette, k = every preset plays palette k (its
 // own setting untouched). Never saved: after a restart each preset has its own again.
 extern int8_t paletteLock;
-inline bool presetInAuto(int i) { return !(autoSettings.skip >> i & 1); }
+bool presetInAuto(int i);
+void presetSetInAuto(int i, bool on);  // a setting, saved at once (not a preset edit)
+uint8_t presetOriginOf(int i);  // 0 = the user's own, k + 1 = factory preset k
 // The music's view of a preset. Its characters (CHAR_* bits): its own when set, else its effect's;
 // kept in PresetSync's old sparkle-colour byte with bit 7 marking "set" (old values never had it).
 // How far the music may move its sliders, 0..3 (1 = as the Music in setting says): kept in Preset's
@@ -152,26 +190,34 @@ void presetSetCharacter(int i, uint8_t bits);  // 0: back to the effect's
 float presetFollow(int i);
 void presetSetFollow(int i, float f);
 
-bool storeLoad();  // false: nothing saved (or unreadable), the built-in defaults are loaded
+bool storeLoad();  // false: no presets saved (load the factory ones)
+void storeEnsureOne();  // no presets at all (no factory ones either): one plain preset
 void storeMarkDirty();
 void storePoll();
-uint32_t storeSaves();
-extern uint8_t presetOrigin[MAX_PRESETS];    // 0 = the user's own, k + 1 = factory preset k
-extern uint8_t paletteOrigin[MAX_PALETTES];  // the same for palettes
-void storeListsAreFactory();  // the lists in RAM are the factory ones: not saved until they change
-bool storeListsSaved();       // the lists are in flash (a presets file exists)
-bool storeOriginsMissing();   // lists loaded from flash without their origins
+uint32_t storeSaves();  // saves since power-up (for wear checks)
+extern uint8_t paletteOrigin[MAX_PALETTES];  // 0 = the user's own, k + 1 = factory palette k
 bool storeSettingsFound();    // the output settings (target, brightness, gamma) were in flash
-bool storeSaveLists();        // after replacing the lists: saved now (room made if needed); true when all written
+// The factory presets as loaded and never changed since: their firmware's mark (else 0). A firmware
+// with other factory presets loads its own then.
+uint32_t storeFactoryMark();
+bool storeListsChanged();     // the presets or palettes differ from the factory ones as loaded
 uint32_t storeSaveFails();        // flash writes refused since power-up (NVS full)
-const char* storeSaveFailKey();  // the last one's key  // saves since power-up (for wear checks)
+const char* storeSaveFailKey();  // the last one's key
 uint32_t storeMarks();  // changes marked for saving since power-up
 int32_t storeDirtyMs(); // ms since the last change waiting to be saved, -1 = nothing waiting
 void storeSaveLayout();
 void storeSaveNow();  // write what changed straight away (before a restart)
 void presetSetEffect(Preset& p, uint8_t effect);
-// Editing the list (saved a few seconds later). The engine has to follow: see engine.h.
+// Editing the list (written at once). The engine has to follow: see engine.h.
 int presetAdd(int from);          // a copy of preset 'from' at the end; its index, or -1 when full
+int presetAppend(const PresetBody& b, uint8_t origin, bool inAuto);  // saved as it is; -1 when full
+void presetReplace(int i, const PresetBody& b);  // preset i becomes b, saved (no edits left)
+// A whole new list (a presets file, the factory ones): the presets are written one by one aside,
+// then replace the old ones at once with the palettes; abort drops them. factoryMark: see above.
+bool presetsStageBegin();
+bool presetsStageAdd(const PresetBody& b, uint8_t origin, bool inAuto);
+void presetsStageAbort();
+bool presetsStageCommit(const Palette* pals, const uint16_t* vibes, const uint8_t* origins, int n, uint32_t factoryMark);
 bool presetDelete(int i);         // never the last one
 bool presetMove(int from, int to);
 // Edits to a preset (sliders, effect, palette, timing, OSC) play at once but aren't saved until

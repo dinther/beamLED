@@ -89,6 +89,7 @@ void engineSelect(int i) {
     autoSlot = -1;
     isOn = true;
     pending = i != settings.current ? i : -1;
+    if (pending >= 0) presetBody(pending);  // from flash now, not when the fade switches over
 }
 
 // Editing the preset list: the same preset keeps playing wherever it moves to
@@ -492,10 +493,12 @@ void setup() {
     // The button held at power-on: config mode (hotspot and web page only, no Art-Net)
     const bool config = buttonBegin(cfg::BUTTON_PIN);
     if (!storeLoad()) {
-        if (webLoadFactory(storeSettingsFound())) Serial.println("No presets file: the factory presets");
-    } else if (storeOriginsMissing()) {
-        webFindOrigins();  // saved before origins: the factory items found by name
+        if (webLoadFactory(true, storeSettingsFound())) Serial.println("No presets saved: the factory presets");
+    } else if (storeFactoryMark() && storeFactoryMark() != webFactoryMark()) {
+        // the factory presets of another firmware, never changed: this one's
+        if (webLoadFactory(false, true)) Serial.println("Factory presets of this firmware");
     }
+    storeEnsureOne();
     netLoad();
     musicLoad("beamled");
     musicSetGroup(MUSIC_GROUP_LED);

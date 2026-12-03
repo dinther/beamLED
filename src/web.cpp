@@ -160,21 +160,22 @@ static void sparkleFromJson(JsonObject d) {
     if (d["time"].is<float>()) s.life = constrain(d["time"].as<float>(), 0.2f, 5.f);
 }
 
-static void presetJson(JsonObject o, int i) {
-    const Preset& p = presets[i];
+// Preset i whole, from b (what plays, or a copy of it)
+static void presetJson(JsonObject o, int i, const PresetBody& b) {
+    const Preset& p = b.p;
     o["name"] = String(p.name);  // copied: a const char array is kept by pointer (ArduinoJson 7)
-    if (presetOrigin[i]) o["factory"] = presetOrigin[i] - 1;  // factory preset k (else the user's own)
+    if (presetOriginOf(i)) o["factory"] = presetOriginOf(i) - 1;  // factory preset k (else the user's own)
     o["changed"] = presetChanged(i);  // unsaved edits
     o["auto"] = presetInAuto(i);       // in Auto
     if (presetFresh(i)) o["fresh"] = true;  // just added: Save keeps a new name in place
     if (strcmp(p.name, presetSavedName(i)) != 0 && !presetFresh(i))
         o["savedName"] = presetSavedName(i);  // renamed: Save makes a new preset
-    o["timing"] = presetSync[i].timing;
-    o["beatsExp"] = presetSync[i].beatsExp;
-    o["reverse"] = presetSync[i].reverse != 0;
-    o["pulse"] = presetSync[i].pulse;
-    o["character"] = presetCharacterOwn(i);  // its own characters (CHAR_* bits); 0: the effect's
-    o["follow"] = presetFollow(i);           // how far the music may move its sliders, 0..3
+    o["timing"] = b.sync.timing;
+    o["beatsExp"] = b.sync.beatsExp;
+    o["reverse"] = b.sync.reverse != 0;
+    o["pulse"] = b.sync.pulse;
+    o["character"] = b.sync.unusedSparkleColour & 0x80 ? b.sync.unusedSparkleColour & 0x1F : 0;  // its own characters (CHAR_* bits); 0: the effect's
+    o["follow"] = p.unusedSparkle < 0 ? constrain(-p.unusedSparkle - 1.f, 0.f, 3.f) : 1.f;  // how far the music may move its sliders, 0..3
     o["effect"] = p.effect;
     o["palette"] = p.palette;
     o["mirror"] = (p.mirror & 1) != 0;   // Mirror Y
@@ -182,9 +183,9 @@ static void presetJson(JsonObject o, int i) {
     JsonArray a = o["params"].to<JsonArray>();
     for (int j = 0; j < EFFECTS[p.effect].n; j++) a.add(p.p[j]);
     JsonArray st = o["steps"].to<JsonArray>();  // the step pattern: per lane, bit s = step s
-    for (uint32_t l : presetSteps[i].lane) st.add(l);
+    for (uint32_t l : b.steps.lane) st.add(l);
     JsonArray ms = o["motions"].to<JsonArray>();
-    for (const Motion& mo : presetMotion[i]) {
+    for (const Motion& mo : b.motion) {
         JsonObject m = ms.add<JsonObject>();
         m["target"] = mo.target;
         m["shape"] = mo.shape;
@@ -204,9 +205,9 @@ static void presetJson(JsonObject o, int i) {
     // What the music does to each slider (slider_map.h): source (255 off, 254 Auto), the source Auto
     // uses, Event's steps, the source range 0..255, the target range (its own when set, else the role's)
     JsonArray mp = o["maps"].to<JsonArray>();
-    if (presetMaps)
+    {
         for (int j = 0; j < EFFECTS[p.effect].n; j++) {
-            const SliderMap& sm = presetMaps[i].m[j];
+            const SliderMap& sm = b.maps.m[j];
             const ParamDef& pd = EFFECTS[p.effect].params[j];
             const uint8_t role = musicSliderRole(p.effect, j);
             float f, t;
@@ -221,6 +222,18 @@ static void presetJson(JsonObject o, int i) {
             x["to"] = t;
             x["set"] = (sm.steps & SM_RANGE_SET) != 0;
         }
+    }
+}
+static void presetJson(JsonObject o, int i) { presetJson(o, i, presetBody(i)); }
+
+// The list's view of preset i, without fetching it: name, effect, marks (the page fetches the one
+// that plays whole, /api/preset?index=i)
+static void presetSummaryJson(JsonObject o, int i) {
+    o["name"] = String(presetName(i));
+    if (presetOriginOf(i)) o["factory"] = presetOriginOf(i) - 1;
+    o["effect"] = presetEffectOf(i);
+    o["changed"] = presetChanged(i);
+    o["auto"] = presetInAuto(i);
 }
 
 static void paletteJson(JsonObject o, const Palette& p) {
@@ -250,10 +263,9 @@ static void statusJson(JsonObject o) {
     o["tempC"] = roundf(temperatureRead() * 10) / 10;  // the chip's own sensor: uncalibrated, may not work at all
     o["uptime"] = (uint32_t)(esp_timer_get_time() / 1000000);  // seconds since start
     o["resetReason"] = resetReasonText();
-    uint32_t changed = 0;  // presets with unsaved edits, one bit each
+    JsonArray changed = o["changed"].to<JsonArray>();  // the presets with unsaved edits
     for (int i = 0; i < presetCount; i++)
-        if (presetChanged(i)) changed |= 1u << i;
-    o["changed"] = changed;
+        if (presetChanged(i)) changed.add(i);
     o["button"] = digitalRead(cfg::BUTTON_PIN) == LOW;  // held down now (to check the wiring)
     // The playing preset's motions: phase now and cycles per second, so the page can animate them
     JsonArray mo = o["motion"].to<JsonArray>();
@@ -456,8 +468,9 @@ static void handleEffects() {
     replyCache = true;
 }
 
-// ,"palettes":[...],"presets":[...] written item by item (each under the engine lock, briefly)
-static void listsTail(ChunkOut& out) {
+// ,"palettes":[...],"presets":[...] written item by item (each under the engine lock, briefly).
+// whole: every preset whole (the presets file), else only the playing one (the page's state)
+static void listsOut(ChunkOut& out, bool whole) {
     out.print(",\"palettes\":[");
     for (int k = 0;; k++) {
         JsonDocument e;
@@ -475,13 +488,22 @@ static void listsTail(ChunkOut& out) {
         {
             EngineLock lock;
             if (i >= presetCount) break;
-            presetJson(e.to<JsonObject>(), i);
+            if (whole) {
+                PresetBody* b = (PresetBody*)malloc(sizeof(PresetBody));  // (not cached: the list would push out the others)
+                if (b) presetPeek(i, *b), presetJson(e.to<JsonObject>(), i, *b), free(b);
+            } else if (i == engineCurrent()) {
+                presetJson(e.to<JsonObject>(), i);
+            } else {
+                presetSummaryJson(e.to<JsonObject>(), i);
+            }
         }
         if (i) out.write(',');
         serializeJson(e, out);
     }
     out.write(']');
 }
+static void listsTail(ChunkOut& out) { listsOut(out, false); }
+static void listsTailWhole(ChunkOut& out) { listsOut(out, true); }
 
 static void handleState() {
     JsonDocument d;
@@ -679,14 +701,21 @@ static void handlePreset() {
     if (d["character"].is<int>()) presetSetCharacter(i, (uint8_t)d["character"].as<int>());
     if (d["follow"].is<float>()) presetSetFollow(i, d["follow"].as<float>());
     if (d["auto"].is<bool>()) {  // in Auto or not: a setting, saved at once (not a preset edit)
-        if (d["auto"].as<bool>()) autoSettings.skip &= ~(1u << i);
-        else autoSettings.skip |= 1u << i;
-        storeMarkDirty();
+        presetSetInAuto(i, d["auto"].as<bool>());
     }
     // Edits play at once and stay unsaved until Save: nothing to write to flash here
     JsonDocument r;
     presetJson(r.to<JsonObject>(), savedAs >= 0 ? savedAs : i);
     if (savedAs >= 0) r["savedAs"] = savedAs;
+    sendJson(r);
+}
+
+// GET ?index=i: preset i whole (the page has the others as names until one plays)
+static void handlePresetGet() {
+    const int i = hasArg("index") ? arg("index").toInt() : -1;
+    if (i < 0 || i >= presetCount) { reply(400, "text/plain", "bad index"); return; }
+    JsonDocument r;
+    presetJson(r.to<JsonObject>(), i);
     sendJson(r);
 }
 
@@ -1003,9 +1032,8 @@ static String settingsCheck(JsonDocument& d) {
     return "";
 }
 
-// A palette from a settings file (or the built-in lists) into slot k
-static void paletteFromJson(JsonObject q, int k) {
-    Palette& p = palettes[k];
+// A palette from a presets file (or the built-in lists) into p, its vibes into vibe
+static void paletteFromJson(JsonObject q, Palette& p, uint16_t& vibe) {
     strlcpy(p.name, q["name"] | "Palette", sizeof(p.name));
     JsonArray cs = q["colors"].as<JsonArray>();
     p.n = constrain((int)cs.size(), 2, PAL_MAX);
@@ -1018,25 +1046,25 @@ static void paletteFromJson(JsonObject q, int k) {
     }
     // Its vibes; older files: a stretch of the mood ring [from, to], their colour schemes, or the name
     if (q["vibe"].is<int>())
-        paletteVibes[k] = (uint16_t)(q["vibe"].as<int>() & MUSIC_VIBE_ALL);
+        vibe = (uint16_t)(q["vibe"].as<int>() & MUSIC_VIBE_ALL);
     else if (q["vibe"].is<JsonArray>() && q["vibe"].size() == 2)
-        paletteVibes[k] = musicVibeFromStretch((uint16_t)((q["vibe"][0].as<int>() & 255) | (q["vibe"][1].as<int>() & 255) << 8));
+        vibe = musicVibeFromStretch((uint16_t)((q["vibe"][0].as<int>() & 255) | (q["vibe"][1].as<int>() & 255) << 8));
     else if (q["schemes"] | 0)
-        paletteVibes[k] = musicVibeFromOld((uint16_t)(q["schemes"] | 0), 0);
+        vibe = musicVibeFromOld((uint16_t)(q["schemes"] | 0), 0);
     else
-        paletteVibes[k] = musicVibeByName(p.name);
+        vibe = musicVibeByName(p.name);
     JsonArray mi = q["mids"].as<JsonArray>();  // missing in backups from before midpoints
     for (int j = 0; j < PAL_MAX; j++) p.mid[j] = j < (int)mi.size() ? midFrom(mi[j].as<float>()) : 128;
 }
 
-// One preset from a settings file into slot i (oldOrder, metres, centres: the file's slider
-// version, see settingsApply); clears or sets its In Auto bit
-static void presetFromJson(JsonObject q, int i, bool oldOrder, bool metres, bool centres) {
-    Preset& p = presets[i];
-    strlcpy(p.name, q["name"] | "Preset", sizeof(p.name));
+// One preset from a presets file (or the built-in ones) into b. npal: the palettes it may use;
+// oldOrder, metres, centres: the file's slider version (its paramOrder below 2, 3, 4)
+static void presetFromJson(JsonObject q, PresetBody& b, int npal, bool oldOrder, bool metres, bool centres) {
+    presetBodyDefault(b, q["name"] | "Preset");
+    Preset& p = b.p;
     presetSetEffect(p, constrain(q["effect"] | 0, 0, NUM_EFFECTS - 1));
     const EffectDef& e = EFFECTS[p.effect];
-    p.palette = constrain(q["palette"] | 0, 0, paletteCount - 1);
+    p.palette = constrain(q["palette"] | 0, 0, npal - 1);
     // (a backup from before the overlay was global has sparkle settings per preset: ignored)
     p.mirror = ((q["mirror"] | false) ? 1 : 0) | ((q["mirrorX"] | false) ? 2 : 0);
     JsonArray ps = q["params"].as<JsonArray>();
@@ -1056,16 +1084,16 @@ static void presetFromJson(JsonObject q, int i, bool oldOrder, bool metres, bool
         if (centres) effectsSwapCentres(p.effect, p.p);
         for (int j = 0; j < e.n; j++) p.p[j] = constrain(p.p[j], e.params[j].min, e.params[j].max);
     }
-    PresetSync& sy = presetSync[i];
+    PresetSync& sy = b.sync;
     sy.timing = constrain(q["timing"] | 0, 0, (int)TIMING_BEATS);
     sy.beatsExp = constrain(q["beatsExp"] | 2, 0, 6);
     sy.reverse = (q["reverse"] | false) ? 1 : 0;
     sy.pulse = constrain(q["pulse"] | 0.f, 0.f, 1.f);
-    presetSetCharacter(i, (uint8_t)(q["character"] | 0));  // missing in older files: the effect's
-    presetSetFollow(i, q["follow"] | 1.f);
+    bodySetCharacter(b, (uint8_t)(q["character"] | 0));  // missing in older files: the effect's
+    bodySetFollow(b, q["follow"] | 1.f);
     JsonArray ms = q["motions"].as<JsonArray>();
     for (int m = 0; m < MOTIONS; m++) {
-        Motion& mo = presetMotion[i][m];
+        Motion& mo = b.motion[m];
         mo = {};
         mo.seconds = 8;
         mo.beatsExp = 3;
@@ -1091,13 +1119,12 @@ static void presetFromJson(JsonObject q, int i, bool oldOrder, bool metres, bool
         mo.phase = constrain(j["phase"] | 0.f, 0.f, 1.f);
     }
     JsonArray sq = q["steps"].as<JsonArray>();  // missing in backups from before Strobe
-    for (int k = 0; k < SEQ_LANES; k++) presetSteps[i].lane[k] = k < (int)sq.size() ? sq[k].as<uint32_t>() : 0;
-    if (presetMaps) {  // the slider maps (missing in older files: all on Auto)
-        presetMapsDefault(presetMaps[i]);
+    for (int k = 0; k < SEQ_LANES; k++) b.steps.lane[k] = k < (int)sq.size() ? sq[k].as<uint32_t>() : 0;
+    {  // the slider maps (missing in older files: all on Auto)
         JsonArray mq = q["maps"].as<JsonArray>();
         for (int j = 0; j < MAXP && j < (int)mq.size(); j++) {
             JsonObject x = mq[j];
-            SliderMap& sm = presetMaps[i].m[j];
+            SliderMap& sm = b.maps.m[j];
             const int src = x["source"] | (int)SM_AUTO;
             sm.source = (src == SM_AUTO || src == SM_OFF || (src >= 0 && src < MUSIC_SOURCES)) ? (uint8_t)src : SM_AUTO;
             sm.steps = (uint8_t)((x["steps"] | 0) & (SM_STEPS | SM_IN_TURN));
@@ -1106,8 +1133,6 @@ static void presetFromJson(JsonObject q, int i, bool oldOrder, bool metres, bool
             if (x["set"] | false) sm.from = x["from"] | 0.f, sm.to = x["to"] | 0.f, sm.steps |= SM_RANGE_SET;
         }
     }
-    if (!(q["auto"] | true)) autoSettings.skip |= 1u << i;
-    else autoSettings.skip &= ~(1u << i);
 }
 
 static void settingsApply(JsonDocument& d) {
@@ -1199,74 +1224,95 @@ static const char CLUB_PALETTES[] = R"json([
 {"name":"Gold rush","colors":["#ffa800","#ffffff"],"vibe":[32,64]},
 {"name":"Laser show","colors":["#ff0000","#00ff00","#0000ff"],"vibe":[64,96]}])json";
 
-// The factory lists, parsed: palettes (the file's, then the club colours) and presets. Factory
-// palette k and preset k are what origin k + 1 points at.
+// The factory palettes (the file's, then the club colours) parsed, and the file's head; the
+// presets only counted (they are read one at a time: FactoryPresets). Factory palette k and preset
+// k are what origin k + 1 points at.
 struct Factory {
     JsonDocument f, c;
-    JsonArray pal[2], presets;
+    JsonArray pal[2];
+    int nPresets = 0;
     bool ok = false;
     Factory() {
-        ok = !deserializeJson(f, FACTORY_SETTINGS) && !deserializeJson(c, CLUB_PALETTES);
+        JsonDocument fl;
+        for (const char* k : {"paramOrder", "current", "output", "auto", "sparkle", "effectBrightness", "sparkleBrightness", "palettes"})
+            fl[k] = true;
+        fl["presets"][0]["name"] = true;
+        ok = !deserializeJson(f, FACTORY_SETTINGS, DeserializationOption::Filter(fl)) && !deserializeJson(c, CLUB_PALETTES);
         if (!ok) return;
         pal[0] = f["palettes"].as<JsonArray>();
         pal[1] = c.as<JsonArray>();
-        presets = f["presets"].as<JsonArray>();
+        nPresets = min((int)f["presets"].size(), MAX_PRESETS);
     }
-    int palettes() const { return (int)(pal[0].size() + pal[1].size()); }
+    int palettes() const { return min((int)(pal[0].size() + pal[1].size()), MAX_PALETTES); }
+    int presetsN() const { return nPresets; }
     JsonObject palette(int k) const { return k < (int)pal[0].size() ? pal[0][k] : pal[1][k - pal[0].size()]; }
     int order() const { return f["paramOrder"] | 1; }
 };
 
+// The factory presets in order, one at a time (a few KB each instead of the whole list at once)
+struct FactoryPresets {
+    const char* p = nullptr;
+    FactoryPresets() {
+        const char* s = strstr(FACTORY_SETTINGS, "\"presets\":");
+        if (s) p = strchr(s, '[');
+        if (p) p++;
+    }
+    bool next(JsonDocument& d) {
+        if (!p) return false;
+        while (*p == ',' || isspace((unsigned char)*p)) p++;
+        if (*p != '{') return false;
+        const char* e = p;  // to its closing brace (braces in strings don't count)
+        int depth = 0;
+        bool str = false;
+        for (; *e; e++) {
+            if (str) {
+                if (*e == '\\' && e[1]) e++;
+                else if (*e == '"') str = false;
+            } else if (*e == '"') str = true;
+            else if (*e == '{') depth++;
+            else if (*e == '}' && --depth == 0) break;
+        }
+        if (!*e) return false;
+        const bool ok = !deserializeJson(d, p, e + 1 - p);
+        p = e + 1;
+        return ok;
+    }
+};
+
+uint32_t webFactoryMark() {
+    uint32_t h = 2166136261u;  // FNV-1a over both texts
+    for (const char* t : {FACTORY_SETTINGS, CLUB_PALETTES})
+        for (const char* c = t; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    return h ? h : 1;
+}
+
 // The factory palettes this list lacks (by origin), at the end. How many were added
-static int paletteAddFactory() {
-    Factory fa;
-    if (!fa.ok) return 0;
+static int paletteAddFactory(Factory& fa) {
     int added = 0;
     for (int k = 0; k < fa.palettes() && paletteCount < MAX_PALETTES; k++) {
         bool have = false;
         for (int j = 0; j < paletteCount && !have; j++) have = paletteOrigin[j] == k + 1;
         if (have) continue;
-        paletteFromJson(fa.palette(k), paletteCount);
+        paletteFromJson(fa.palette(k), palettes[paletteCount], paletteVibes[paletteCount]);
         paletteOrigin[paletteCount++] = k + 1;
         added++;
     }
     if (added) storeMarkDirty();
     return added;
 }
-
-// Lists without origins (a presets file from before, or saved before origins): a factory item of
-// the same name, each used once
-static void originsByName(Factory& fa) {
-    for (int j = 0; j < paletteCount; j++)
-        for (int k = 0; k < fa.palettes() && !paletteOrigin[j]; k++) {
-            bool used = false;
-            for (int x = 0; x < paletteCount && !used; x++) used = paletteOrigin[x] == k + 1;
-            if (!used && !strcmp(palettes[j].name, fa.palette(k)["name"] | "")) paletteOrigin[j] = k + 1;
-        }
-    for (int i = 0; i < presetCount; i++)
-        for (int k = 0; k < (int)fa.presets.size() && !presetOrigin[i]; k++) {
-            bool used = false;
-            for (int x = 0; x < presetCount && !used; x++) used = presetOrigin[x] == k + 1;
-            if (!used && !strcmp(presets[i].name, fa.presets[k]["name"] | "")) presetOrigin[i] = k + 1;
-        }
-}
-void webFindOrigins() {
+static int paletteAddFactory() {
     Factory fa;
-    if (!fa.ok) return;
-    originsByName(fa);
-    storeMarkDirty();
+    return fa.ok ? paletteAddFactory(fa) : 0;
 }
 
-// Factory preset k into slot i, its palette found by origin (the factory palettes must be there)
-static void presetFromFactory(Factory& fa, int k, int i) {
+// A factory preset into b, its palette found by origin in the palettes now
+static void presetFromFactory(Factory& fa, JsonObject q, PresetBody& b) {
     const int o = fa.order();
-    JsonObject q = fa.presets[k];
-    presetFromJson(q, i, o < 2, o < 3, o < 4);
+    presetFromJson(q, b, MAX_PALETTES, o < 2, o < 3, o < 4);
     const int fp = q["palette"] | 0;
+    b.p.palette = 0;
     for (int j = 0; j < paletteCount; j++)
-        if (paletteOrigin[j] == fp + 1) presets[i].palette = j;
-    presetOrigin[i] = k + 1;
-    presetSave(i, true);
+        if (paletteOrigin[j] == fp + 1) b.p.palette = j;
 }
 
 // The looks around the lists, from a presets file's head: which preset plays, Auto, Sparkle,
@@ -1285,49 +1331,76 @@ static void looksFromJson(JsonObject h) {
     JsonObject o = h["output"];  // (older files: under output)
     levels.effect = constrain(h["effectBrightness"] | (o["effectBrightness"] | 255), 0, 255);
     levels.sparkle = constrain(h["sparkleBrightness"] | (o["sparkleBrightness"] | 255), 0, 255);
+    storeMarkDirty();
 }
 
-// A board with no presets file: the factory lists, not saved until they change. settingsFound:
-// the board has its own output settings (else the factory brightness and gamma too)
-bool webLoadFactory(bool settingsFound) {
+// The factory lists, written as the board's (marked as the factory ones until changed)
+bool webLoadFactory(bool withLooks, bool settingsFound) {
     Factory fa;
-    if (!fa.ok || fa.presets.size() < 1 || fa.palettes() < 1) return false;
-    paletteCount = min(fa.palettes(), MAX_PALETTES);
-    for (int k = 0; k < paletteCount; k++) {
-        paletteFromJson(fa.palette(k), k);
-        paletteOrigin[k] = k + 1;
+    if (!fa.ok || fa.presetsN() < 1 || fa.palettes() < 1) return false;
+    const int np = fa.palettes();
+    Palette* pals = (Palette*)calloc(np, sizeof(Palette));
+    PresetBody* b = (PresetBody*)malloc(sizeof(PresetBody));
+    bool ok = pals && b && presetsStageBegin();
+    uint16_t vib[MAX_PALETTES];
+    uint8_t org[MAX_PALETTES];
+    for (int k = 0; ok && k < np; k++) {
+        paletteFromJson(fa.palette(k), pals[k], vib[k]);
+        org[k] = k + 1;
     }
-    presetCount = min((int)fa.presets.size(), MAX_PRESETS);
-    autoSettings.skip = 0;
-    for (int i = 0; i < presetCount; i++) presetFromFactory(fa, i, i);
-    looksFromJson(fa.f.as<JsonObject>());
+    const int o = fa.order();
+    FactoryPresets fp;
+    for (int k = 0; ok && k < fa.presetsN(); k++) {
+        JsonDocument q;
+        ok = fp.next(q);
+        if (!ok) break;
+        presetFromJson(q.as<JsonObject>(), *b, np, o < 2, o < 3, o < 4);  // (palette k of the file is palette k here)
+        ok = presetsStageAdd(*b, k + 1, q["auto"] | true);
+    }
+    ok = ok && presetsStageCommit(pals, vib, org, np, webFactoryMark());
+    if (!ok) presetsStageAbort();
+    free(pals);
+    free(b);
+    if (!ok) return false;
+    if (withLooks) looksFromJson(fa.f.as<JsonObject>());
     if (!settingsFound) {
         settings.brightness = constrain(fa.f["output"]["brightness"] | (int)settings.brightness, 0, 255);
         settings.gamma = constrain(fa.f["output"]["gamma"] | settings.gamma, 1.f, 3.f);
     }
-    storeListsAreFactory();
+    storeSaveNow();
     return true;
 }
 
 // Reset factory presets: every factory palette and preset as built in (changed ones back, deleted
-// ones at the end again); the user's own stay. Saved at once.
+// ones at the end again); the user's own stay. Saved at once. False when the flash refused some.
 static bool factoryReset(Factory& fa) {
-    EngineLock lock;
+    const uint32_t fails = storeSaveFails();
     for (int j = 0; j < paletteCount; j++)
-        if (paletteOrigin[j] && paletteOrigin[j] <= fa.palettes()) paletteFromJson(fa.palette(paletteOrigin[j] - 1), j);
-    paletteAddFactory();
-    for (int i = 0; i < presetCount; i++)
-        if (presetOrigin[i] && presetOrigin[i] <= (int)fa.presets.size()) presetFromFactory(fa, presetOrigin[i] - 1, i);
-    for (int k = 0; k < (int)fa.presets.size() && presetCount < MAX_PRESETS; k++) {
-        bool have = false;
-        for (int i = 0; i < presetCount && !have; i++) have = presetOrigin[i] == k + 1;
-        if (have) continue;
-        const int i = presetCount++;
-        presetFromFactory(fa, k, i);
+        if (paletteOrigin[j] && paletteOrigin[j] <= fa.palettes())
+            paletteFromJson(fa.palette(paletteOrigin[j] - 1), palettes[j], paletteVibes[j]);
+    paletteAddFactory(fa);
+    PresetBody* b = (PresetBody*)malloc(sizeof(PresetBody));
+    if (!b) return false;
+    FactoryPresets fp;
+    for (int k = 0; k < fa.presetsN(); k++) {  // factory preset k: where it is, else at the end
+        JsonDocument q;
+        if (!fp.next(q)) break;
+        presetFromFactory(fa, q.as<JsonObject>(), *b);
+        const bool inAuto = q["auto"] | true;
+        int at = -1;
+        for (int i = 0; i < presetCount && at < 0; i++)
+            if (presetOriginOf(i) == k + 1) at = i;
+        if (at >= 0) {
+            presetReplace(at, *b);
+            presetSetInAuto(at, inAuto);
+        } else if (presetCount < MAX_PRESETS) {
+            presetAppend(*b, k + 1, inAuto);
+        }
     }
-    if (settings.current >= presetCount) settings.current = 0;
-    storeMarkDirty();
-    return storeSaveLists();
+    free(b);
+    engineResetEffect();
+    storeSaveNow();
+    return storeSaveFails() == fails;
 }
 
 // The presets file: palettes, presets and the looks around them (which preset plays, Auto,
@@ -1350,28 +1423,42 @@ static void handlePresetsFileGet() {
     d["effectBrightness"] = levels.effect;
     d["sparkleBrightness"] = levels.sparkle;
     sendJson(d);
-    replyTail = listsTail;  // "palettes" and "presets", one at a time
+    replyTail = listsTailWhole;  // "palettes" and "presets", one at a time
 }
 
 // Loading a presets file, one item per request (any size, little memory): {begin: head},
-// {palette: ...} each, {preset: ...} each, {end: true}. Written into the lists as they come, so
-// {abort: true} (or a broken file) restarts the board, which then loads its own file again.
+// {palette: ...} each, {preset: ...} each, {end: true}. The presets are written aside as they come
+// and replace the board's only at the end; {abort: true} (or a broken file) drops them.
 // {reset: "reset"}: Reset factory presets.
 static struct {
     bool on = false;
     int pal = 0, pre = 0, order = 4;
-    bool byName = false;
+    Palette* pals = nullptr;  // [MAX_PALETTES] while loading
+    uint16_t vib[MAX_PALETTES];
+    uint8_t org[MAX_PALETTES];
+    // An older file without factory marks: the factory items found by name (each once)
+    char (*facPal)[16] = nullptr;
+    char (*facPre)[20] = nullptr;
+    int nFacPal = 0, nFacPre = 0;
+    uint64_t usedPal = 0;
+    uint8_t usedPre[(MAX_PRESETS + 7) / 8];
     JsonDocument head;
 } incoming;
+static void incomingEnd() {
+    incoming.on = false;
+    incoming.head.clear();
+    free(incoming.pals), incoming.pals = nullptr;
+    free(incoming.facPal), incoming.facPal = nullptr;
+    free(incoming.facPre), incoming.facPre = nullptr;
+    incoming.nFacPal = incoming.nFacPre = 0;
+}
 static void handlePresetsFile() {
     JsonDocument d;
     if (!readBody(d)) return;
     auto fail = [](const String& why) {
-        incoming.on = false;
-        incoming.head.clear();
-        reply(400, "text/plain", why + " (the board restarts with its own presets)");
-        restartRequested = true;
-        restartAt = millis();
+        presetsStageAbort();
+        incomingEnd();
+        reply(400, "text/plain", why + " (the presets are as they were)");
     };
     if (d["reset"] == "reset") {  // typed by hand on the page
         Factory fa;
@@ -1383,12 +1470,36 @@ static void handlePresetsFile() {
         return;
     }
     if (d["begin"].is<JsonObject>()) {
+        incomingEnd();
+        incoming.pals = (Palette*)calloc(MAX_PALETTES, sizeof(Palette));
+        if (!incoming.pals || !presetsStageBegin()) { fail("out of memory"); return; }
         incoming.on = true;
         incoming.pal = incoming.pre = 0;
-        incoming.head.clear();
         incoming.head.set(d["begin"]);
         incoming.order = incoming.head["paramOrder"] | 1;
-        incoming.byName = !(incoming.head["beamledPresets"] | 0);  // an older file: factory items by name
+        if (!(incoming.head["beamledPresets"] | 0)) {  // an older file: factory items by name (only the names read)
+            JsonDocument fl, f, c;
+            fl["palettes"][0]["name"] = true;
+            fl["presets"][0]["name"] = true;
+            JsonDocument cl;
+            cl[0]["name"] = true;
+            if (!deserializeJson(f, FACTORY_SETTINGS, DeserializationOption::Filter(fl)) &&
+                !deserializeJson(c, CLUB_PALETTES, DeserializationOption::Filter(cl))) {
+                JsonArray fp = f["palettes"], cp = c.as<JsonArray>(), pr = f["presets"];
+                const int np = min((int)(fp.size() + cp.size()), MAX_PALETTES), nr = min((int)pr.size(), MAX_PRESETS);
+                incoming.facPal = (char (*)[16])calloc(np, 16);
+                incoming.facPre = (char (*)[20])calloc(nr, 20);
+                if (incoming.facPal && incoming.facPre) {
+                    incoming.nFacPal = np;
+                    incoming.nFacPre = nr;
+                    for (int k = 0; k < np; k++)
+                        strlcpy(incoming.facPal[k], (k < (int)fp.size() ? fp[k] : cp[k - fp.size()])["name"] | "", 16);
+                    for (int k = 0; k < nr; k++) strlcpy(incoming.facPre[k], pr[k]["name"] | "", 20);
+                }
+            }
+        }
+        incoming.usedPal = 0;
+        memset(incoming.usedPre, 0, sizeof(incoming.usedPre));
         reply(200, "application/json", "{}");
         return;
     }
@@ -1397,48 +1508,48 @@ static void handlePresetsFile() {
     if (d["palette"].is<JsonObject>()) {
         JsonObject q = d["palette"];
         if (incoming.pre || incoming.pal >= MAX_PALETTES || !q["colors"].is<JsonArray>()) { fail("bad palette"); return; }
-        EngineLock lock;
-        paletteFromJson(q, incoming.pal);
-        const int f = q["factory"] | -1;
-        paletteOrigin[incoming.pal++] = f >= 0 && f < 255 ? f + 1 : 0;
+        const int k = incoming.pal++;
+        paletteFromJson(q, incoming.pals[k], incoming.vib[k]);
+        int f = q["factory"] | -1;
+        for (int x = 0; f < 0 && x < incoming.nFacPal; x++)
+            if (!(incoming.usedPal >> x & 1) && !strcmp(incoming.facPal[x], incoming.pals[k].name)) f = x, incoming.usedPal |= 1ull << x;
+        incoming.org[k] = f >= 0 && f < 255 ? f + 1 : 0;
         reply(200, "application/json", "{}");
         return;
     }
     if (d["preset"].is<JsonObject>()) {
         JsonObject q = d["preset"];
         if (!incoming.pal || incoming.pre >= MAX_PRESETS || !q["params"].is<JsonArray>()) { fail("bad preset"); return; }
-        EngineLock lock;
-        if (!incoming.pre) {
-            paletteCount = incoming.pal;
-            autoSettings.skip = 0;
-        }
+        PresetBody* b = (PresetBody*)malloc(sizeof(PresetBody));
+        if (!b) { fail("out of memory"); return; }
         const int o = incoming.order;
-        presetFromJson(q, incoming.pre, o < 2, o < 3, o < 4);
-        const int f = q["factory"] | -1;
-        presetOrigin[incoming.pre] = f >= 0 && f < 255 ? f + 1 : 0;
-        presetSave(incoming.pre++, true);
+        presetFromJson(q, *b, incoming.pal, o < 2, o < 3, o < 4);
+        int f = q["factory"] | -1;
+        for (int x = 0; f < 0 && x < incoming.nFacPre; x++)
+            if (!(incoming.usedPre[x / 8] >> (x % 8) & 1) && !strcmp(incoming.facPre[x], b->p.name)) f = x, incoming.usedPre[x / 8] |= 1 << (x % 8);
+        const bool ok = presetsStageAdd(*b, f >= 0 && f < 255 ? f + 1 : 0, q["auto"] | true);
+        free(b);
+        if (!ok) { fail("the flash is full"); return; }
+        incoming.pre++;
         reply(200, "application/json", "{}");
         return;
     }
     if (d["end"] | false) {
         if (!incoming.pre) { fail("no presets in the file"); return; }
-        bool all;
-        {
-            EngineLock lock;
-            presetCount = incoming.pre;
-            for (int i = presetCount; i < MAX_PRESETS; i++) presetOrigin[i] = 0;
-            if (incoming.byName) {
-                Factory fa;
-                if (fa.ok) originsByName(fa);
-            }
-            looksFromJson(incoming.head.as<JsonObject>());
-            storeMarkDirty();
-            all = storeSaveLists();
+        if (!presetsStageCommit(incoming.pals, incoming.vib, incoming.org, incoming.pal, 0)) {
+            fail("the flash is too full to save it all");
+            return;
         }
-        incoming.on = false;
-        incoming.head.clear();
+        looksFromJson(incoming.head.as<JsonObject>());
+        incomingEnd();
+        {  // nothing half-way to an old preset number; on or off as it was
+            const bool on = engineOn();
+            engineSelect(settings.current);
+            engineSetOn(on);
+        }
+        engineResetEffect();
+        storeSaveNow();
         webChanged();
-        if (!all) { reply(500, "text/plain", "loaded, but the flash is too full to save it all"); return; }
         handleState();
         return;
     }
@@ -1532,7 +1643,8 @@ struct Route {
 static const Route ROUTES[] = {
     {"/api/state", HTTP_GET, handleState},       {"/api/effects", HTTP_GET, handleEffects},
     {"/api/status", HTTP_GET, handleStatus},     {"/api/set", HTTP_POST, handleSet},
-    {"/api/preset", HTTP_POST, handlePreset},    {"/api/presets", HTTP_POST, handlePresetList},
+    {"/api/preset", HTTP_POST, handlePreset},
+    {"/api/preset", HTTP_GET, handlePresetGet},    {"/api/presets", HTTP_POST, handlePresetList},
     {"/api/palette", HTTP_POST, handlePalette},  {"/api/palettes", HTTP_POST, handlePaletteList},
      {"/api/layout", HTTP_POST, handleLayout},
     {"/api/link", HTTP_POST, handleLink},        {"/api/music", HTTP_POST, handleMusic},        {"/api/auto", HTTP_POST, handleAuto},

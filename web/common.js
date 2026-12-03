@@ -1225,7 +1225,7 @@ function live(take = false) {
       if (!(S.rev >= st.rev) || st.presetCount != S.presets.length) { S.rev = st.rev; reload(); }
       let changed = st.current != S.current || st.on != S.on;
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
-      S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
+      S.presets.forEach((q, i) => { const c = Array.isArray(st.changed) ? st.changed.includes(i) : !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
       { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || [], lv: (st.music || {}).levelTrace}; }
       Object.assign(S, st);

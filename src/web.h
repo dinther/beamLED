@@ -3,8 +3,10 @@
 #include <esp_http_server.h>
 
 void webBegin();
-bool webLoadFactory(bool settingsFound);  // no presets file: the built-in lists, Auto, Sparkle (not saved)
-void webFindOrigins();  // lists saved without origins: the factory items found by name
+// The factory presets and palettes (built into the firmware) as the lists; withLooks: Auto, Sparkle
+// and levels too; settingsFound: the board has its own brightness and gamma (else the factory's)
+bool webLoadFactory(bool withLooks, bool settingsFound);
+uint32_t webFactoryMark();  // this firmware's factory presets, as a number
 void webHandle();  // from loop(): a restart asked for by the network settings
 // Something the page shows but OSC doesn't carry changed (a name, the preset list, layout, ...):
 // open pages reload their settings

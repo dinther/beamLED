@@ -1367,7 +1367,7 @@ function live(take = false) {
       if (!(S.rev >= st.rev) || st.presetCount != S.presets.length) { S.rev = st.rev; reload(); }
       let changed = st.current != S.current || st.on != S.on;
       // Unsaved edits per preset (one bit each): the • marks and the Save button follow
-      S.presets.forEach((q, i) => { const c = !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
+      S.presets.forEach((q, i) => { const c = Array.isArray(st.changed) ? st.changed.includes(i) : !!(st.changed >>> i & 1); if (q.changed != c) { q.changed = c; changed = true; } });
       motionClock = {t: performance.now(), m: st.motion || []};
       { const now = performance.now(); mapClock = {t: now, dt: Math.min(2000, Math.max(200, now - mapClock.t)), tr: (st.music || {}).trace || [], lv: (st.music || {}).levelTrace}; }
       Object.assign(S, st);
@@ -1757,13 +1757,26 @@ function tabBar() {
 // it is only kept (no redraw for a slider that isn't there)
 const moveShown = (k, v) => { if (tab == 'show') moveSlider(k, v); };
 
+// The state has the playing preset whole and the others by name: another one that plays is
+// fetched whole, then drawn
+let presetFetch = -1;
+function fetchPreset(i) {
+  if (presetFetch == i) return;
+  presetFetch = i;
+  getJson('/api/preset?index=' + i).then(np => {
+    presetFetch = -1;
+    if (S && S.presets[i] && np && np.params) { S.presets[i] = np; if (S.current == i) draw(); }
+  }).catch(() => { presetFetch = -1; });
+}
+
 function draw() {
   hideTip();
+  const p = S.presets[S.current], ef = p && S.effects[p.effect];
+  if (!ef) { reload(); return; }  // the lists changed under this page: fetch them again
+  if (!p.params) { fetchPreset(S.current); return; }  // drawn once it is here
   sliders = {};
   const app = document.getElementById('app');
   app.replaceChildren();
-  const p = S.presets[S.current], ef = p && S.effects[p.effect];
-  if (!ef) { reload(); return; }  // the lists changed under this page: fetch them again
 
   const onb = button(S.on ? 'On' : 'Off', H.on, {className: S.on ? 'on' : ''});
   onb.onclick = () => { S.on = !S.on; post('/api/set', {on: S.on}); draw(); };
@@ -2223,7 +2236,7 @@ function oscValue(addr, v) {
     else if (S.sparkle && a[2] == 'sparkle_colour_step') { S.sparkle.step = v; moveShown('sparkleStep', Math.cbrt(v)); }
     else if (/^slider\d$/.test(a[2])) {  // the playing preset's slider, 0..1 over its range
       const p = S.presets[S.current], j = +a[2].slice(6) - 1, d = p && S.effects[p.effect].params[j];
-      if (!d) return;
+      if (!d || !p.params) return;
       let x = d.min + v * (d.max - d.min);
       if (d.step >= 1) x = Math.round(x);
       if (Math.abs(x - p.params[j]) < Math.max(d.step, 1e-6) * 0.5) return;  // our own echo
