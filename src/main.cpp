@@ -155,11 +155,14 @@ static void updateAuto(float dt) {
     }
     bool due = false;
     if (a.inBars) {
-        const double every = 1 << a.barsExp, bars = beat.beat / (beat.quantum > 0 ? beat.quantum : 4);
-        const double slot = floor(bars / every);
+        // Every 2^barsExp bars, or (barsExp -2, -1) every 1 or 2 beats; autoLeft in the same unit
+        const bool beats = a.barsExp < 0;
+        const double every = beats ? (a.barsExp == -2 ? 1 : 2) : (1 << a.barsExp);
+        const double t = beats ? beat.beat : beat.beat / (beat.quantum > 0 ? beat.quantum : 4);
+        const double slot = floor(t / every);
         if (autoSlot < 0) autoSlot = slot;
         else if (slot != autoSlot) due = true;
-        autoLeft = (float)((slot + 1) * every - bars);
+        autoLeft = (float)((slot + 1) * every - t);
     } else {
         autoAcc += dt;
         due = autoAcc >= a.seconds;

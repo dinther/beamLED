@@ -946,16 +946,17 @@ function autoRow() {
   const onb = button(A.enabled ? 'Auto on' : 'Auto off', H.auto, {className: A.enabled ? 'on' : ''});
   onb.onclick = () => { send({enabled: !A.enabled}); draw(); };
   const mode = tip(h('select'), H.autoEvery);
-  ['Every … seconds', 'Every … bars'].forEach((l, k) => mode.append(h('option', {value: k, textContent: l, selected: (A.inBars ? 1 : 0) == k})));
+  ['Every … seconds', 'Every … beats or bars'].forEach((l, k) => mode.append(h('option', {value: k, textContent: l, selected: (A.inBars ? 1 : 0) == k})));
   mode.onchange = () => { send({inBars: mode.value == 1}); draw(); };
   // Seconds and bars both stay on the page; the one not in use is greyed
   const bars = h('select');
-  [1, 2, 4, 8, 16, 32, 64].forEach((b, k) => bars.append(h('option', {value: k, textContent: b + ' bar' + (b > 1 ? 's' : ''), selected: A.barsExp == k})));
+  [[-2, '1 beat'], [-1, '2 beats'], ...[1, 2, 4, 8, 16, 32, 64].map((b, k) => [k, b + ' bar' + (b > 1 ? 's' : '')])]
+    .forEach(([k, l]) => bars.append(h('option', {value: k, textContent: l, selected: A.barsExp == k})));
   bars.onchange = () => send({barsExp: +bars.value});
-  const secs = h('input', {type: 'number', min: 2, max: 3600, step: 1, value: A.seconds});
-  secs.onchange = () => send({seconds: Math.max(2, Math.min(3600, +secs.value || 60))});
+  const secs = h('input', {type: 'number', min: 1, max: 3600, step: 1, value: A.seconds});
+  secs.onchange = () => send({seconds: Math.max(1, Math.min(3600, +secs.value || 60))});
   const secsBox = tip(h('span', {}, secs, ' s'), H.autoEvery), barsBox = tip(h('span', {}, bars), H.autoEvery);
-  off(A.inBars ? secsBox : barsBox, 'Auto counts in ' + (A.inBars ? 'bars.' : 'seconds.'));
+  off(A.inBars ? secsBox : barsBox, 'Auto counts in ' + (A.inBars ? 'beats or bars.' : 'seconds.'));
   const amount = h('span', {}, secsBox, ' ', barsBox);
   const order = tip(h('select'), H.autoOrder);
   ['In order', 'Shuffle'].forEach((l, k) => order.append(h('option', {value: k, textContent: l, selected: (A.shuffle ? 1 : 0) == k})));
@@ -1300,7 +1301,7 @@ function showShared() {
   if (al) {
     const n = Math.ceil(S.autoLeft);
     al.textContent = mu.picking ? 'Music in picks the presets'
-      : S.auto && S.auto.enabled && S.autoLeft >= 0 ? 'next in ' + (S.auto.inBars ? n + ' bar' + (n == 1 ? '' : 's') : n + ' s') : '';
+      : S.auto && S.auto.enabled && S.autoLeft >= 0 ? 'next in ' + (S.auto.inBars ? n + (S.auto.barsExp < 0 ? ' beat' : ' bar') + (n == 1 ? '' : 's') : n + ' s') : '';
   }
   const mt = document.getElementById('music');
   if (mt) mt.textContent = mu.text || '';
@@ -1575,8 +1576,8 @@ const H = {
   rowOrder: 'Colour order of the row’s LEDs: RGB for most, GRB for many strips.',
   restart: 'Restart: tap twice. Lights out for a few seconds. Hold the button at power-up for config mode (the hotspot as well, for a phone).',
   status: 'Frames per second (target 40) and draw time (budget 25 ms). Temperature: uncalibrated, 60–70 °C is normal. Running: uptime and start reason (brown-out, watchdog or crash mean trouble). Network, WiFi, Link, free memory.',
-  auto: 'Presets change by themselves, every so many seconds or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
-  autoEvery: 'How often Auto changes preset: seconds, or bars on the beat grid.',
+  auto: 'Presets change by themselves, every so many seconds, beats or bars. Only presets with In Auto take part. Picking a preset restarts the count; waits while the lights are off. Button: double press on, short press off.',
+  autoEvery: 'How often Auto changes preset: seconds, or beats or bars on the beat grid.',
   autoOrder: 'In order, or Shuffle (random, never the same twice in a row).',
   inAuto: 'Auto plays this preset. Saved at once.',
   presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). • = unsaved changes.',

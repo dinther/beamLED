@@ -76,7 +76,7 @@ float motionShape(uint8_t shape, float phase, uint32_t cycle = 0, int m = 0);
 struct AutoSettings {
     uint8_t enabled;
     uint8_t inBars;   // the interval in bars (2^barsExp) instead of seconds
-    uint8_t barsExp;  // 0..6 = 1, 2, 4 ... 64 bars
+    int8_t barsExp;   // 0..6 = 1, 2, 4 ... 64 bars; -2, -1 = 1, 2 beats
     uint8_t shuffle;  // a random preset each time, not the next
     float seconds;    // the interval in seconds
     uint32_t unusedSkip;  // was In Auto, one bit per preset; now in the preset list

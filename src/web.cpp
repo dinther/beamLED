@@ -866,8 +866,8 @@ static void handleAuto() {
     AutoSettings& a = autoSettings;
     if (d["enabled"].is<bool>()) a.enabled = d["enabled"].as<bool>();
     if (d["inBars"].is<bool>()) a.inBars = d["inBars"].as<bool>();
-    if (d["barsExp"].is<int>()) a.barsExp = constrain(d["barsExp"].as<int>(), 0, 6);
-    if (d["seconds"].is<float>()) a.seconds = constrain(d["seconds"].as<float>(), 2.f, 3600.f);
+    if (d["barsExp"].is<int>()) a.barsExp = constrain(d["barsExp"].as<int>(), -2, 6);
+    if (d["seconds"].is<float>()) a.seconds = constrain(d["seconds"].as<float>(), 1.f, 3600.f);
     if (d["shuffle"].is<bool>()) a.shuffle = d["shuffle"].as<bool>();
     if (d["fade"].is<float>()) switchFadeBeats = constrain(d["fade"].as<float>(), 0.f, SWITCH_FADE_MAX);
     storeMarkDirty();
@@ -1332,8 +1332,8 @@ static void looksFromJson(JsonObject h) {
     JsonObject a = h["auto"];
     autoSettings.enabled = (a["enabled"] | false) ? 1 : 0;
     autoSettings.inBars = (a["inBars"] | (autoSettings.inBars != 0)) ? 1 : 0;
-    autoSettings.barsExp = constrain(a["barsExp"] | (int)autoSettings.barsExp, 0, 6);
-    autoSettings.seconds = constrain(a["seconds"] | autoSettings.seconds, 2.f, 3600.f);
+    autoSettings.barsExp = constrain(a["barsExp"] | (int)autoSettings.barsExp, -2, 6);
+    autoSettings.seconds = constrain(a["seconds"] | autoSettings.seconds, 1.f, 3600.f);
     autoSettings.shuffle = (a["shuffle"] | (autoSettings.shuffle != 0)) ? 1 : 0;
     switchFadeBeats = constrain(a["fade"] | SWITCH_FADE_DEFAULT, 0.f, SWITCH_FADE_MAX);
     sparkleSettings = {0, 0, 0, 0, 1.2f};

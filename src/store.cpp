@@ -465,8 +465,8 @@ bool storeLoad() {
     autoSettings.enabled = autoSettings.enabled ? 1 : 0;
     autoSettings.inBars = autoSettings.inBars ? 1 : 0;
     autoSettings.shuffle = autoSettings.shuffle ? 1 : 0;
-    if (autoSettings.barsExp > 6) autoSettings.barsExp = 3;
-    if (!(autoSettings.seconds >= 2 && autoSettings.seconds <= 3600)) autoSettings.seconds = 60;
+    if (autoSettings.barsExp < -2 || autoSettings.barsExp > 6) autoSettings.barsExp = 3;
+    if (!(autoSettings.seconds >= 1 && autoSettings.seconds <= 3600)) autoSettings.seconds = 60;
     if (!(sparkleSettings.amount >= 0 && sparkleSettings.amount <= 1)) sparkleSettings.amount = 0;
     if ((sparkleSettings.beat & SPARKLE_GRID) > 6 || (sparkleSettings.beat & ~(SPARKLE_GRID | SPARKLE_BURST | SPARKLE_THROUGH)))
         sparkleSettings.beat = 0;
