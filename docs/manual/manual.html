@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>beamLED manual</title>
+<style>
+@page { size: A4; margin: 16mm 16mm 18mm 16mm; }
+* { box-sizing: border-box; }
+body { font: 10pt/1.45 "Segoe UI", Arial, sans-serif; color: #1d1d1d; margin: 0; }
+h1 { font-size: 26pt; margin: 0 0 2mm; }
+h2 { font-size: 15pt; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 2px solid #e0a020; break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+p { margin: 0 0 2.2mm; }
+section { margin-top: 9mm; }
+section.first { margin-top: 0; }
+section.page { break-before: page; }
+figure { margin: 3mm 0 4mm; break-inside: avoid; }
+figure img { display: block; max-width: 105mm; border-radius: 2mm; border: 1px solid #ccc; }
+figure.small img { max-width: 85mm; }
+figure.bar img { max-width: 120mm; }
+figure.wide img { max-width: 100%; }
+figcaption { font-size: 8.5pt; color: #666; margin-top: 1mm; }
+table { border-collapse: collapse; width: 100%; margin: 1mm 0 3mm; break-inside: avoid; }
+th, td { text-align: left; vertical-align: top; padding: 1.2mm 2mm; border-bottom: 1px solid #ddd; }
+th { background: #f3f3f3; font-weight: 600; }
+td:first-child { white-space: nowrap; font-weight: 600; }
+.ex { background: #fdf6e6; border-left: 3px solid #e0a020; padding: 2mm 3mm; margin: 3mm 0; break-inside: avoid; }
+.ex b.t { display: block; margin-bottom: 1mm; }
+.ex ol, .ex ul { margin: 0; padding-left: 5mm; }
+.note { background: #f1f1f1; padding: 2mm 3mm; margin: 3mm 0; break-inside: avoid; }
+.keep { break-inside: avoid; }
+table.split { break-inside: auto; }
+tr { break-inside: avoid; }
+svg { break-inside: avoid; }
+.two { display: grid; grid-template-columns: 86mm 1fr; gap: 5mm; align-items: start; break-inside: avoid; }
+.two figure { margin-top: 0; }
+.two figure img { max-width: 100%; }
+.two td:first-child { white-space: normal; width: 30mm; }
+.toc { columns: 2; padding-left: 5mm; }
+.toc li { margin-bottom: 1mm; }
+svg { display: block; }
+.k { font-family: Consolas, monospace; background: #eee; padding: 0 1mm; border-radius: 1mm; }
+</style>
+</head>
+<body>
+
+<section class="first">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8mm">
+<div><h1>beamLED</h1>
+<p style="font-size:12pt;color:#555;margin:0">Web page manual</p></div>
+<a href="https://beatline.xyz" style="text-align:center;color:#555;text-decoration:none;font-size:9pt">
+<img src="img/beatline.png" alt="Beatline" style="width:33mm;display:block;background:#000;padding:5mm 6mm;border-radius:3mm;margin-bottom:1mm">https://beatline.xyz</a>
+</div>
+
+<p>beamLED drives rows of LED bars and sends the picture to a pixel controller over Art-Net. You run it from a web page in any browser on the same network.</p>
+
+<h3>Open the page</h3>
+<table>
+<tr><th>Situation</th><th>Address</th></tr>
+<tr><td>On the network</td><td><span class="k">http://beamled.local</span> or the board's IP address</td></tr>
+<tr><td>Config mode (hotspot)</td><td>Join the board's WiFi hotspot, then <span class="k">http://192.168.4.1</span></td></tr>
+</table>
+<p>One page at a time can control the board. If another window or device has it open, the page asks: <b>Continue to use it here?</b></p>
+<p>After a firmware update an open page reloads itself.</p>
+
+<h3>Contents</h3>
+<ol class="toc">
+<li>The page</li>
+<li>Preview and brightness</li>
+<li>Presets and Auto</li>
+<li>Editing a preset</li>
+<li>Sliders, music and animations</li>
+<li>Strobe patterns</li>
+<li>Palettes</li>
+<li>Output and tempo</li>
+<li>Music in</li>
+<li>Layout</li>
+<li>Network</li>
+<li>Files and factory presets</li>
+<li>Firmware update</li>
+<li>Status and the button</li>
+<li>Examples</li>
+</ol>
+
+<h3>1. The page</h3>
+<figure><img src="img/01-top.png" alt="Top of the page"><figcaption>Top: On/Off, then the two tabs.</figcaption></figure>
+<table>
+<tr><td>On / Off</td><td>Lights on or off, with a 1 s fade.</td></tr>
+<tr><td>Show</td><td>What plays: preview, brightness, presets, palettes.</td></tr>
+<tr><td>Config</td><td>Setting the board up: output, tempo, music, layout, network, files.</td></tr>
+</table>
+<div class="keep">
+<p><b>Help:</b> every label with a dotted underline has help. Point at it (on a phone: tap the label or long-press the control). The help shows in a bar at the bottom of the window.</p>
+<figure class="bar"><img src="img/18-help-bar.png" alt="Help bar"><figcaption>The help bar for Palette lock.</figcaption></figure>
+</div>
+<p><b>Greyed controls</b> don't apply right now. Their help says why.</p>
+<p><b>Headings</b> fold: click a heading to hide or show its section.</p>
+</section>
+
+<section>
+<h2>2. Preview and brightness</h2>
+<div class="two">
+<figure><img src="img/02-preview.png" alt="Preview"></figure>
+<div>
+<p>A live view of the LEDs, up to 15 frames a second. Each vertical line is one row of LEDs, first row on the left, at their real spacing. It only runs while it is on screen.</p>
+<table>
+<tr><td>Diffuse</td><td>On: bars as diffused strips. Off: bare LEDs with glare.</td></tr>
+<tr><td>📌</td><td>Keeps the preview at the top while you scroll.</td></tr>
+</table>
+</div>
+</div>
+
+<div class="two">
+<figure><img src="img/03-brightness.png" alt="Brightness and sparkle"></figure>
+<div>
+<table>
+<tr><td>Brightness</td><td>Master brightness. Saved.</td></tr>
+<tr><td>Effect brightness</td><td>Dims the effect but not the sparkle on top of it.</td></tr>
+<tr><td>Palette lock</td><td>Every preset plays this palette instead of its own. Not saved.</td></tr>
+<tr><td>Sparkle overlay</td><td>Twinkles on top of every preset. 0 = none.</td></tr>
+<tr><td>Sparkle brightness</td><td>How strongly twinkles cover the effect.</td></tr>
+<tr><td>Twinkle time</td><td>How long one twinkle lasts.</td></tr>
+<tr><td>Sparkle timing</td><td>Free, or on the beat grid.</td></tr>
+<tr><td>Bursts</td><td>A batch of twinkles on each beat tick instead of single ones.</td></tr>
+<tr><td>Sparkle colour</td><td>White, the playing preset's palette, or any palette.</td></tr>
+<tr><td>Colour step</td><td>How far along the palette each twinkle is from the last. 0 = random (section 7).</td></tr>
+</table>
+</div>
+</div>
+<p>The ♪ line under Brightness links it to the music (see section 9).</p>
+
+<div class="ex"><b class="t">Example: one colour scheme for the whole night</b>
+<ol><li>Palette lock: pick the palette.</li><li>Every preset now plays in it. Set it back to <i>Each preset's own</i> afterwards. Nothing is saved.</li></ol></div>
+</section>
+
+<section>
+<h2>3. Presets and Auto</h2>
+<figure><img src="img/04-presets.png" alt="Preset list"></figure>
+<p>A preset is a saved look: effect, palette, sliders, animations. Up to 128.</p>
+<table>
+<tr><td>Click a preset</td><td>Plays it. The orange one is playing.</td></tr>
+<tr><td>Dimmed name</td><td>Not in Auto.</td></tr>
+<tr><td>•</td><td>Unsaved changes.</td></tr>
+<tr><td>+ Add</td><td>New preset at the end: a copy of the one playing.</td></tr>
+</table>
+
+<h3>Auto</h3>
+<p>Auto changes preset by itself. Only presets with <b>Use in Auto</b> take part.</p>
+<table>
+<tr><td>Auto on / off</td><td>Starts or stops it.</td></tr>
+<tr><td>Every … seconds</td><td>1 to 3600 s.</td></tr>
+<tr><td>Every … beats or bars</td><td>1 beat, 2 beats, 1 to 64 bars, on the beat grid.</td></tr>
+<tr><td>In order / Shuffle</td><td>Shuffle never plays the same preset twice in a row.</td></tr>
+<tr><td>Switch fade</td><td>Fade out and in over this many beats. 0 = cut.</td></tr>
+</table>
+<svg width="170mm" height="26mm" viewBox="0 0 680 104">
+ <text x="0" y="14" font-size="12" fill="#333">Every 2 beats, 120 BPM (one beat = 0.5 s):</text>
+ <line x1="0" y1="60" x2="660" y2="60" stroke="#999"/>
+ <g stroke="#bbb">
+  <line x1="20" y1="52" x2="20" y2="68"/><line x1="100" y1="52" x2="100" y2="68"/><line x1="180" y1="52" x2="180" y2="68"/><line x1="260" y1="52" x2="260" y2="68"/>
+  <line x1="340" y1="52" x2="340" y2="68"/><line x1="420" y1="52" x2="420" y2="68"/><line x1="500" y1="52" x2="500" y2="68"/><line x1="580" y1="52" x2="580" y2="68"/><line x1="660" y1="52" x2="660" y2="68"/>
+ </g>
+ <g font-size="11" fill="#666" text-anchor="middle">
+  <text x="20" y="84">1</text><text x="100" y="84">2</text><text x="180" y="84">3</text><text x="260" y="84">4</text><text x="340" y="84">1</text><text x="420" y="84">2</text><text x="500" y="84">3</text><text x="580" y="84">4</text><text x="660" y="84">1</text>
+ </g>
+ <g fill="#e0a020"><rect x="20" y="30" width="160" height="18" rx="3"/><rect x="340" y="30" width="160" height="18" rx="3"/></g>
+ <g fill="#4a7bd0"><rect x="180" y="30" width="160" height="18" rx="3"/><rect x="500" y="30" width="160" height="18" rx="3"/></g>
+ <g font-size="11" fill="#fff"><text x="26" y="43">Preset A</text><text x="186" y="43">Preset B</text><text x="346" y="43">Preset C</text><text x="506" y="43">Preset D</text></g>
+ <text x="0" y="100" font-size="10" fill="#888">beat in the bar</text>
+</svg>
+<p>Picking a preset by hand restarts the count. Auto waits while the lights are off, and while the music picks the looks (Pick looks).</p>
+
+<div class="ex"><b class="t">Example: a new preset every bar, in random order</b>
+<ol><li>Every … beats or bars → <i>1 bar</i>.</li><li>Shuffle.</li><li>Switch fade 0 for hard cuts, or 1 beat for a quick fade.</li><li>Auto on.</li></ol></div>
+</section>
+
+<section>
+<h2>4. Editing a preset</h2>
+<p>The card under the list edits the playing preset. Changes play at once.</p>
+<div class="two">
+<figure><img src="img/05-preset-top.png" alt="Preset card"></figure>
+<div>
+<table>
+<tr><td>Name</td><td>Up to 19 characters.</td></tr>
+<tr><td>Earlier / Later</td><td>Moves it in the list (and in the button's order).</td></tr>
+<tr><td>Delete</td><td>Click twice within 3 s.</td></tr>
+<tr><td>Use in Auto</td><td>Auto plays it. Saved at once.</td></tr>
+<tr><td>Effect</td><td>The animation. Changing it resets the sliders.</td></tr>
+<tr><td>Character</td><td>When the music may pick it (section 9). None: never.</td></tr>
+<tr><td>Follow the music</td><td>How far the music may move its sliders. 0 % = exactly as set.</td></tr>
+<tr><td>Palette</td><td>Its colours. Editing a palette changes every preset using it.</td></tr>
+<tr><td>Mirror X / Y</td><td>Mirrors left to right / top to bottom.</td></tr>
+<tr><td>Timing</td><td>Time, Time follow tempo, or Beats (below).</td></tr>
+</table>
+</div>
+</div>
+
+<h3>Timing</h3>
+<table>
+<tr><td>Time</td><td>Speeds in their own units (per second).</td></tr>
+<tr><td>Time, follow tempo</td><td>The speed is set for 120 BPM and scales with the tempo.</td></tr>
+<tr><td>Beats</td><td>One cycle takes a whole number of beats, locked to the bar. <i>Beats per cycle</i>: 4 = one bar. <i>Reverse</i> runs it backwards.</td></tr>
+</table>
+
+<div class="keep">
+<h3>Save, Revert</h3>
+<figure class="small"><img src="img/08-save.png" alt="Save buttons"></figure>
+<svg width="160mm" height="22mm" viewBox="0 0 640 88">
+ <g font-size="12" text-anchor="middle">
+  <rect x="0" y="20" width="130" height="40" rx="6" fill="#eee" stroke="#bbb"/><text x="65" y="45">Saved preset</text>
+  <rect x="200" y="20" width="150" height="40" rx="6" fill="#fdf6e6" stroke="#e0a020"/><text x="275" y="45">Edited • (plays)</text>
+  <rect x="440" y="0" width="190" height="34" rx="6" fill="#e0a020"/><text x="535" y="22" fill="#fff">Save: kept</text>
+  <rect x="440" y="48" width="190" height="34" rx="6" fill="#eee" stroke="#bbb"/><text x="535" y="70">Revert: back to saved</text>
+ </g>
+ <g stroke="#888" fill="none" stroke-width="1.5"><path d="M130 40 H195"/><path d="M350 40 H400 L435 18"/><path d="M400 40 L435 64"/></g>
+ <polygon points="195,36 203,40 195,44" fill="#888"/>
+</svg>
+</div>
+<table>
+<tr><td>Save</td><td>Stores the preset as it plays now. Unsaved edits play, but a power cut loses them.</td></tr>
+<tr><td>Revert</td><td>Back to the saved preset.</td></tr>
+<tr><td>Reset parameters</td><td>Sliders back to the effect's defaults (not saved).</td></tr>
+<tr><td>Renamed preset</td><td>Save makes a new preset with the new name; the original stays as it was.</td></tr>
+</table>
+<p>Switching presets keeps unsaved edits; the preset shows • until you save or revert.</p>
+</section>
+
+<section>
+<h2>5. Sliders, music and animations</h2>
+<figure><img src="img/06-sliders.png" alt="Effect sliders"></figure>
+<p>Each effect has its own sliders. Under each slider name, the ♪ line says what the music does to it:</p>
+<table>
+<tr><td>♪ Off</td><td>The music leaves it alone.</td></tr>
+<tr><td>♪ Auto: …</td><td>The slider's own rule: speed with the intensity, size with the section, direction and position on each event.</td></tr>
+<tr><td>♪ Kick, Volume …</td><td>Any music signal. The ▲ marks set the range it moves in.</td></tr>
+</table>
+<p>A slider marked <b>↔</b> is moved by an animation. <b>Beat pulse</b> adds a brightness accent on every beat.</p>
+
+<div class="keep">
+<h3>Animations</h3>
+<p>Up to three per preset. Each moves one slider between <b>From</b> and <b>To</b> by itself.</p>
+<div class="two">
+<figure><img src="img/07-animation.png" alt="Animation"></figure>
+<div>
+<table>
+<tr><td>Animation 1–3</td><td>The slider it moves, or Off.</td></tr>
+<tr><td>Period in</td><td>Seconds or beats.</td></tr>
+<tr><td>Shape</td><td>Sine, Linear, Ease in-out, Hold at ends, Overshoot, Bounce, Random slide, Min max, Random jump, Sawtooth, Pulse.</td></tr>
+<tr><td>Period</td><td>Time for one there-and-back.</td></tr>
+<tr><td>From / To</td><td>The two ends, in the slider's units.</td></tr>
+<tr><td>Phase</td><td>Where in its cycle it starts. Offsets one animation from another.</td></tr>
+</table>
+</div>
+</div>
+</div>
+<svg width="175mm" height="34mm" viewBox="0 0 700 136">
+ <line x1="40" y1="20" x2="640" y2="20" stroke="#ccc" stroke-dasharray="4 4"/><line x1="40" y1="110" x2="640" y2="110" stroke="#ccc" stroke-dasharray="4 4"/>
+ <text x="0" y="24" font-size="11" fill="#666">To</text><text x="0" y="114" font-size="11" fill="#666">From</text>
+ <path d="M40 110 C 115 110, 115 20, 190 20 S 265 110, 340 110 S 415 20, 490 20 S 565 110, 640 110" stroke="#e0a020" stroke-width="3" fill="none"/>
+ <path d="M40 110 L190 20 L340 110 L490 20 L640 110" stroke="#4a7bd0" stroke-width="2" fill="none" stroke-dasharray="6 4"/>
+ <line x1="40" y1="126" x2="340" y2="126" stroke="#333"/><line x1="40" y1="121" x2="40" y2="131" stroke="#333"/><line x1="340" y1="121" x2="340" y2="131" stroke="#333"/>
+ <text x="150" y="122" font-size="11" fill="#333">one period</text>
+ <text x="600" y="40" font-size="12" fill="#e0a020">— Sine</text><text x="600" y="58" font-size="12" fill="#4a7bd0">- - Linear</text>
+</svg>
+
+<div class="ex"><b class="t">Example: a beam that sweeps once per bar</b>
+<ol><li>Effect Lighthouse, Speed 0. Animation 1 → <i>Angle</i>.</li><li>Period in Beats, Period 4 beats (1 bar).</li><li>Shape Sawtooth, From −180, To 180: an endless turn.</li><li>Save.</li></ol></div>
+</section>
+
+<section>
+<h2>6. Strobe patterns</h2>
+<p>The Strobe effect flashes thirds of every bar: <b>Top</b>, <b>Center</b> and <b>Bottom</b>.</p>
+<svg width="150mm" height="30mm" viewBox="0 0 600 120">
+ <g font-size="11" fill="#666"><text x="0" y="14">One bar, end to end:</text></g>
+ <rect x="0" y="30" width="190" height="22" fill="#d33"/><rect x="200" y="30" width="190" height="22" fill="#eee" stroke="#bbb"/><rect x="400" y="30" width="190" height="22" fill="#33c"/>
+ <g font-size="12" text-anchor="middle"><text x="95" y="72">Top</text><text x="295" y="72">Center</text><text x="495" y="72">Bottom</text></g>
+ <rect x="0" y="86" width="95" height="14" fill="#d33"/><rect x="247" y="86" width="95" height="14" fill="#bbb"/><rect x="495" y="86" width="95" height="14" fill="#33c"/>
+ <text x="0" y="116" font-size="10" fill="#888">Size 50 %: Top from the top end, Bottom from the bottom end, Center from its middle</text>
+</svg>
+<div class="keep">
+<figure><img src="img/09-steps.png" alt="Step pattern"><figcaption>The factory preset Police: red and blue double flashes, then one white flash.</figcaption></figure>
+<table>
+<tr><td>Beats timing</td><td>32 steps of 1/16 note. Click or drag boxes to set a step; lighter columns are beats. <i>Beats per pattern</i> sets its length.</td></tr>
+<tr><td>Frequency timing</td><td>Only the first column counts; Speed sets flashes per second.</td></tr>
+<tr><td>Colour slider</td><td>0 = white. Above 0: palette colours. 1: each lane keeps its own colour (Top: start of the palette, Center: one third in, Bottom: two thirds in).</td></tr>
+<tr><td>Clear pattern</td><td>Clears all steps. Revert brings them back.</td></tr>
+</table>
+</div>
+</section>
+
+<section>
+<h2>7. Palettes</h2>
+<div class="two">
+<figure><img src="img/10-palettes.png" alt="Palettes"></figure>
+<div>
+<p>Palettes are shared: each preset picks one. Up to 64, 2 to 7 colours each.</p>
+<table>
+<tr><td>Colour box</td><td>Click to change. Drag along the bar to move, drag it off (or Delete) to remove.</td></tr>
+<tr><td>Click the bar</td><td>Adds a colour there.</td></tr>
+<tr><td>◆ markers</td><td>Where a blend is half-way. Double-click: straight blend.</td></tr>
+<tr><td>Vibe words</td><td>The moods this palette fits (section 9). Tap to turn on or off.</td></tr>
+<tr><td>✕</td><td>Delete: click twice within 3 s. Its presets switch to the first palette.</td></tr>
+</table>
+</div>
+</div>
+<figure><img src="img/11-palette-add.png" alt="Add palette"></figure>
+<p><b>+ Add palette</b> copies the last one. <b>Add factory palettes</b> (shown when some are missing) adds the built-in palettes this list lacks; nothing is replaced.</p>
+<p>Looping effects wrap from the last colour back to the first.</p>
+
+<div class="keep">
+<h3>Colour step</h3>
+<p>Rolling bars, Rings and Drops give each band, ring or drop one colour. <b>Colour step</b> sets how far along the palette the next one is. Past the end it wraps to the start.</p>
+<svg viewBox="0 0 700 190" width="100%" style="font:12px sans-serif"><defs><linearGradient id="cs"><stop offset="0" stop-color="#e02020"/><stop offset="0.25" stop-color="#f0c020"/><stop offset="0.5" stop-color="#2050e0"/><stop offset="0.75" stop-color="#963cc8"/><stop offset="1" stop-color="#e02020"/></linearGradient></defs><text x="0" y="24">Palette</text><rect x="90" y="10" width="600" height="20" fill="url(#cs)"/><text x="90" y="44" fill="#888">0</text><text x="690" y="44" text-anchor="end" fill="#888">1 = back to the start</text><text x="0" y="76">Step 0.2</text><rect x="91.0" y="60" width="73.0" height="24" fill="#e02020"/><text x="127.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0</text><line x1="90.0" y1="30" x2="90.0" y2="36" stroke="#333"/><rect x="166.0" y="60" width="73.0" height="24" fill="#eda020"/><text x="202.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.2</text><line x1="210.0" y1="30" x2="210.0" y2="36" stroke="#333"/><rect x="241.0" y="60" width="73.0" height="24" fill="#737d93"/><text x="277.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.4</text><line x1="330.0" y1="30" x2="330.0" y2="36" stroke="#333"/><rect x="316.0" y="60" width="73.0" height="24" fill="#4f48d6"/><text x="352.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.6</text><line x1="450.00000000000006" y1="30" x2="450.00000000000006" y2="36" stroke="#333"/><rect x="391.0" y="60" width="73.0" height="24" fill="#a536a6"/><text x="427.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.8</text><line x1="570.0" y1="30" x2="570.0" y2="36" stroke="#333"/><rect x="466.0" y="60" width="73.0" height="24" fill="#e02020"/><text x="502.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0</text><line x1="90.0" y1="30" x2="90.0" y2="36" stroke="#333"/><rect x="541.0" y="60" width="73.0" height="24" fill="#eda020"/><text x="577.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.2</text><line x1="210.0000000000001" y1="30" x2="210.0000000000001" y2="36" stroke="#333"/><rect x="616.0" y="60" width="73.0" height="24" fill="#737d93"/><text x="652.5" y="76" text-anchor="middle" fill="#fff" font-size="11">0.4</text><line x1="330.0000000000001" y1="30" x2="330.0000000000001" y2="36" stroke="#333"/><text x="0" y="116">Step 0.5</text><rect x="91.0" y="100" width="73.0" height="24" fill="#e02020"/><text x="127.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0</text><rect x="166.0" y="100" width="73.0" height="24" fill="#2050e0"/><text x="202.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0.5</text><rect x="241.0" y="100" width="73.0" height="24" fill="#e02020"/><text x="277.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0</text><rect x="316.0" y="100" width="73.0" height="24" fill="#2050e0"/><text x="352.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0.5</text><rect x="391.0" y="100" width="73.0" height="24" fill="#e02020"/><text x="427.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0</text><rect x="466.0" y="100" width="73.0" height="24" fill="#2050e0"/><text x="502.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0.5</text><rect x="541.0" y="100" width="73.0" height="24" fill="#e02020"/><text x="577.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0</text><rect x="616.0" y="100" width="73.0" height="24" fill="#2050e0"/><text x="652.5" y="116" text-anchor="middle" fill="#fff" font-size="11">0.5</text><text x="0" y="156">Step 0.1</text><rect x="91.0" y="140" width="73.0" height="24" fill="#e02020"/><text x="127.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0</text><rect x="166.0" y="140" width="73.0" height="24" fill="#e66020"/><text x="202.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.1</text><rect x="241.0" y="140" width="73.0" height="24" fill="#eda020"/><text x="277.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.2</text><rect x="316.0" y="140" width="73.0" height="24" fill="#c6aa46"/><text x="352.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.3</text><rect x="391.0" y="140" width="73.0" height="24" fill="#737d93"/><text x="427.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.4</text><rect x="466.0" y="140" width="73.0" height="24" fill="#2050e0"/><text x="502.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.5</text><rect x="541.0" y="140" width="73.0" height="24" fill="#4f48d6"/><text x="577.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.6</text><rect x="616.0" y="140" width="73.0" height="24" fill="#7e40cd"/><text x="652.5" y="156" text-anchor="middle" fill="#fff" font-size="11">0.7</text><text x="90" y="182" fill="#888">band 1, band 2, band 3 … (the numbers are the place on the palette)</text></svg>
+</div>
+<table>
+<tr><td>Small (0.05–0.1)</td><td>Neighbours nearly alike: a slow walk through the palette.</td></tr>
+<tr><td>0.2, 0.25, 0.33</td><td>Clearly different colours, repeating every 5, 4 or 3 bands.</td></tr>
+<tr><td>0.5</td><td>Two opposite colours, alternating.</td></tr>
+<tr><td>0 (Drops)</td><td>Each drop a random colour.</td></tr>
+</table>
+<p>The Sparkle overlay has its own Colour step (section 2): 0 = random, above 0 each twinkle that far from the last.</p>
+<div class="ex"><b class="t">Example: red and blue stripes</b>
+<ol><li>Rolling bars, a palette with red at the start and blue in the middle.</li><li>Colour step 0.5. Save.</li></ol></div>
+
+<div class="ex"><b class="t">Example: a two-colour palette</b>
+<ol><li>+ Add palette, then name it.</li><li>Drag colours off the bar until two are left.</li><li>Click each box and pick the colour.</li><li>Choose it under Palette on a preset.</li></ol></div>
+</section>
+
+<section>
+<h2>8. Output and tempo</h2>
+<div class="two">
+<figure><img src="img/12-output-tempo.png" alt="Output and tempo"></figure>
+<div>
+<table>
+<tr><td>Art-Net to</td><td>The pixel controller's IP address, a visualiser PC, or a broadcast address (x.x.x.255).</td></tr>
+<tr><td>Gamma</td><td>Brightness curve. 2.2 suits most LEDs. Lower: brighter darks; higher: deeper darks.</td></tr>
+<tr><td>Ableton Link</td><td>Enabled: tempo and beat shared with Ableton Live and other Link apps on the network.</td></tr>
+<tr><td>BPM</td><td>Tempo. With Link peers it changes everyone's tempo.</td></tr>
+<tr><td>Latency</td><td>Draws frames this far ahead. Raise it if the lights trail the music.</td></tr>
+</table>
+</div>
+</div>
+<p>The tempo comes from, in order: Music in (while it sends a clock), Ableton Link, the BPM field.</p>
+<p style="font-size:8.5pt;color:#666">Ableton and Ableton Link are trademarks of Ableton AG.</p>
+</section>
+
+<section>
+<h2>9. Music in</h2>
+<p>beamLED can follow a show computer that sends a music block over sACN: tempo, beat, sections, hits and a mood ("vibe").</p>
+<div class="two">
+<figure><img src="img/13-music-osc.png" alt="Music in"></figure>
+<div>
+<table>
+<tr><td>Music in</td><td>Enabled: listen for the music block.</td></tr>
+<tr><td>Universe, Address</td><td>Where the block is (sACN universe, start channel).</td></tr>
+<tr><td>Pick looks</td><td>The music picks the preset on each new section or phrase (see below). Auto waits meanwhile.</td></tr>
+<tr><td>Keep LEDs on</td><td>The lights stay on whatever the show computer says.</td></tr>
+<tr><td>Accents</td><td>A brightness pulse on kick, snare and hat.</td></tr>
+<tr><td>Hits</td><td>A drop flashes white; a one-bar stop blacks out for that bar.</td></tr>
+<tr><td>Test drop / stop</td><td>Fires one now, to see it.</td></tr>
+<tr><td>Follow the music</td><td>How far the music moves the sliders of every preset. 0 % = presets as set.</td></tr>
+</table>
+</div>
+</div>
+
+<h3>Which presets the music picks</h3>
+<p>Only presets with a <b>Character</b>. The section decides which:</p>
+<table>
+<tr><th>Section</th><th>Character</th></tr>
+<tr><td>Breakdown, vocals without kick</td><td>Calm</td></tr>
+<tr><td>Bass break, groove with vocals</td><td>Flowing</td></tr>
+<tr><td>Groove, full section</td><td>Beat</td></tr>
+<tr><td>Rising into a drop</td><td>Build</td></tr>
+</table>
+<p>A preset without any Character is never picked, and its palette is never changed by the vibe.</p>
+
+<h3>Vibe and palettes</h3>
+<p>While the show computer sends a vibe (Serene … Dreamy), a preset with a Character whose palette doesn't fit that vibe plays a palette that does. Tag palettes with their vibe words (section 7).</p>
+
+<div class="ex"><b class="t">Example: keep a special preset out of the music's hands</b>
+<ul><li>Turn all its Character buttons off and Save. The music never picks it and leaves its colours alone. You can still play it by hand.</li></ul></div>
+
+<h3>OSC</h3>
+<p>Any OSC sender can drive the board: a controller app, a lighting desk, Max, Ableton (Max for Live). Send to <span class="k">beamled.local</span> (or the board's IP), UDP port <span class="k">8000</span>. Apps that speak OSCQuery find every address by themselves at <span class="k">beamled.local:80</span> and show the values live; the OSC card shows how many listen.</p>
+<svg viewBox="0 0 700 120" width="100%" style="font:13px sans-serif"><defs><marker id="oa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#888"/></marker></defs><rect x="0" y="8" width="200" height="40" rx="6" fill="#eee" stroke="#bbb"/><text x="100.0" y="33" text-anchor="middle">OSC controller, sequencer</text><rect x="0" y="70" width="200" height="40" rx="6" fill="#eee" stroke="#bbb"/><text x="100.0" y="95" text-anchor="middle">OSCQuery app (MIMa…)</text><rect x="500" y="38" width="200" height="40" rx="6" fill="#e0a020" stroke="#e0a020"/><text x="600.0" y="63" text-anchor="middle">beamLED</text><line x1="202" y1="28" x2="496" y2="52" stroke="#888" marker-end="url(#oa)"/><text x="350" y="30" text-anchor="middle" fill="#555">OSC, UDP 8000 (one way)</text><line x1="202" y1="90" x2="496" y2="66" stroke="#888" marker-start="url(#oa)" marker-end="url(#oa)"/><text x="350" y="104" text-anchor="middle" fill="#555">port 80: finds the addresses, sees live values</text></svg>
+<table class="split">
+<thead><tr><th>Address</th><th>Value</th><th>Does</th></tr></thead>
+<tr><td>/beamled/preset</td><td>1, 2, …</td><td>Plays that preset (1 = the first).</td></tr>
+<tr><td>/beamled/next, /prev</td><td>any but 0</td><td>Next / previous preset.</td></tr>
+<tr><td>/beamled/on</td><td>1 / 0, none</td><td>Lights on / off with a fade. No value: toggles.</td></tr>
+<tr><td>/beamled/auto</td><td>1 / 0, none</td><td>Auto on / off.</td></tr>
+<tr><td>/beamled/brightness</td><td>0–1</td><td>Master brightness.</td></tr>
+<tr><td>/beamled/effect_brightness</td><td>0–1</td><td>Effect brightness.</td></tr>
+<tr><td>/beamled/palette</td><td>0, 1, 2, …</td><td>Palette lock: 0 = each preset's own, n = palette n. Not saved.</td></tr>
+<tr><td>/beamled/sparkle</td><td>0–1</td><td>Sparkle overlay amount.</td></tr>
+<tr><td>/beamled/sparkle_brightness</td><td>0–1</td><td>Sparkle brightness.</td></tr>
+<tr><td>/beamled/sparkle_time</td><td>0.2–5</td><td>Twinkle time, seconds.</td></tr>
+<tr><td>/beamled/sparkle_timing</td><td>0–6</td><td>0 free; 1 = 1 beat, 2 = 1/2, 3 = 1/4, 4 = 1/8, 5 = 2 beats, 6 = 4 beats.</td></tr>
+<tr><td>/beamled/sparkle_burst</td><td>1 / 0</td><td>Bursts.</td></tr>
+<tr><td>/beamled/sparkle_colour</td><td>0, 1, 2, …</td><td>0 white, 1 the preset's palette, n + 1 palette n.</td></tr>
+<tr><td>/beamled/sparkle_colour_step</td><td>0–1</td><td>Sparkle colour step.</td></tr>
+<tr><td>/beamled/sparkle_through</td><td>1 / 0</td><td>Through the palette.</td></tr>
+<tr><td>/beamled/link</td><td>1 / 0</td><td>Ableton Link on / off.</td></tr>
+<tr><td>/beamled/slider1 … slider8</td><td>0–1</td><td>The playing preset's sliders, in page order. 0 = the slider's left end, 1 = its right end.</td></tr>
+<tr><td>/beamled/save</td><td>any but 0</td><td>Saves every preset as it plays.</td></tr>
+</table>
+<p>Numbers may come as int, float, true/false or text. Slider changes are unsaved edits (•), as on the page. The board sends nothing back over UDP: live values go to OSCQuery listeners only.</p>
+<div class="ex"><b class="t">Example: a phone as remote</b>
+<ol><li>In an OSC app on the phone, set the target to the board's IP, port 8000.</li><li>Button → <span class="k">/beamled/next</span>, a second → <span class="k">/beamled/on</span> (no value: toggles).</li><li>Fader → <span class="k">/beamled/brightness</span>, another → <span class="k">/beamled/slider1</span> (often the speed).</li></ol></div>
+<div class="ex"><b class="t">Example: a preset per song section from a sequencer</b>
+<ul><li>Send <span class="k">/beamled/preset 3</span> at the verse, <span class="k">/beamled/preset 7</span> at the chorus. Turn Auto off first, or it moves on by itself.</li></ul></div>
+</section>
+
+<section>
+<div class="keep">
+<h2>10. Layout</h2>
+<p>Tells the board how the LED bars are arranged and addressed. Fields go live when you leave them.</p>
+<div class="two">
+<figure class="wide"><img src="img/14-layout.png" alt="Layout"></figure>
+<div>
+<table>
+<tr><td>LEDs per row</td><td>LEDs in one bar.</td></tr>
+<tr><td>Rows</td><td>Number of bars.</td></tr>
+<tr><td>Restart</td><td>A new LED count needs a restart (click twice).</td></tr>
+<tr><td>Row length</td><td>Bar length in metres.</td></tr>
+<tr><td>Row spacing</td><td>Distance between bars in metres.</td></tr>
+<tr><td>Row universes</td><td>Fill numbers all rows from one universe.</td></tr>
+<tr><td>Colour order</td><td>RGB for most, GRB for many strips. Per row or all rows.</td></tr>
+</table>
+<p>Effects are drawn in metres, so the real length and spacing matter: a circle stays round.</p>
+</div>
+</div>
+<h3>Universes</h3>
+<p>One Art-Net universe holds 170 RGB LEDs. A longer row continues into the next universe.</p>
+<svg width="170mm" height="40mm" viewBox="0 0 680 160">
+ <g font-size="11" fill="#333">
+  <text x="0" y="30">Row 1</text><text x="0" y="80">Row 2</text><text x="0" y="130">Row 3</text>
+ </g>
+ <g>
+  <rect x="60" y="15" width="472" height="22" fill="#e0a020"/><rect x="532" y="15" width="28" height="22" fill="#4a7bd0"/>
+  <rect x="60" y="65" width="472" height="22" fill="#e0a020"/><rect x="532" y="65" width="28" height="22" fill="#4a7bd0"/>
+  <rect x="60" y="115" width="472" height="22" fill="#e0a020"/><rect x="532" y="115" width="28" height="22" fill="#4a7bd0"/>
+ </g>
+ <g font-size="11" fill="#fff"><text x="66" y="31">universe 0: LEDs 1–170</text><text x="66" y="81">universe 2: LEDs 1–170</text><text x="66" y="131">universe 4: LEDs 1–170</text></g>
+ <g font-size="11" fill="#333"><text x="568" y="31">universe 1: 171–180</text><text x="568" y="81">universe 3: 171–180</text><text x="568" y="131">universe 5: 171–180</text></g>
+ <text x="60" y="156" font-size="10" fill="#888">180 LEDs per row, Fill from 0: each row starts on an even universe.</text>
+</svg>
+<p>The pixel controller must use the same numbering. The hint under the rows warns when two rows overlap.</p>
+</section>
+
+<section>
+<h2>11. Network</h2>
+<div class="two">
+<figure><img src="img/15-network.png" alt="Network"></figure>
+<div>
+<table>
+<tr><td>Automatic</td><td>Asks the network for an address (DHCP). No answer within 10 s: uses the IP address below.</td></tr>
+<tr><td>Fixed</td><td>Always the IP address below.</td></tr>
+<tr><td>Subnet mask</td><td>Empty: from the address.</td></tr>
+<tr><td>Gateway</td><td>Router to other networks. Empty: none.</td></tr>
+<tr><td>Name</td><td>The board's name: <span class="k">&lt;name&gt;.local</span>, the hotspot and updates.</td></tr>
+<tr><td>Hotspot password</td><td>For config mode. 8+ characters; empty: open.</td></tr>
+<tr><td>Save and restart</td><td>Applies the settings (lights out for a few seconds).</td></tr>
+</table>
+</div>
+</div>
+</div>
+<h3>Config mode</h3>
+<p>Hold the board's button while it powers up. It then also runs a WiFi hotspot named after the board, with this page at <span class="k">http://192.168.4.1</span>. The lights run as normal. <b>Restart</b> (Status) ends it.</p>
+<div class="ex"><b class="t">Example: lost the board's address</b>
+<ol><li>Hold the button and power the board up.</li><li>Join its hotspot with a phone or laptop.</li><li>Open http://192.168.4.1, Config → Network, fix the address, Save and restart.</li></ol></div>
+</section>
+
+<section>
+<h2>12. Files and factory presets</h2>
+<div class="two">
+<figure><img src="img/16-files.png" alt="Settings and presets files"></figure>
+<div>
+<table>
+<tr><th>File</th><th>Holds</th><th>Never holds</th></tr>
+<tr><td>Settings file</td><td>Output, Link, Music in, layout, network</td><td>Presets</td></tr>
+<tr><td>Presets file</td><td>Presets, palettes, Auto, Sparkle</td><td>Layout, output, network</td></tr>
+</table>
+</div>
+</div>
+<table>
+<tr><td>Download</td><td>Saves the file to your computer.</td></tr>
+<tr><td>Load</td><td>Choose the file, then click Load twice. Loading settings restarts the board. Loading presets replaces all presets and palettes.</td></tr>
+<tr><td>Reset (factory presets)</td><td>Type <span class="k">reset</span>, then click Reset. Puts back the built-in presets and palettes and <b>deletes your own</b>. A red line says how many will go.</td></tr>
+</table>
+<div class="note">Download the presets file before a Reset or a firmware update. Load it back to restore everything.</div>
+<div class="ex"><b class="t">Example: copy the looks to a second board</b>
+<ol><li>Board 1: Download presets.</li><li>Board 2: Load a file → that file → Load presets (twice).</li><li>Layout and network of board 2 stay as they are.</li></ol></div>
+</section>
+
+<section>
+<h2>13. Firmware update</h2>
+<p>Config → <b>Firmware</b> installs a new beamLED firmware from a <span class="k">.bin</span> file. Settings and presets stay.</p>
+<svg viewBox="0 0 700 92" width="100%" style="font:13px sans-serif"><defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#888"/></marker></defs><rect x="0" y="10" width="118" height="40" rx="6" fill="#eee" stroke="#bbb"/><text x="59" y="35" text-anchor="middle">Choose .bin</text><line x1="120" y1="30" x2="138" y2="30" stroke="#888" marker-end="url(#fa)"/><rect x="144" y="10" width="118" height="40" rx="6" fill="#eee" stroke="#bbb"/><text x="203" y="35" text-anchor="middle">Install (twice)</text><line x1="264" y1="30" x2="282" y2="30" stroke="#888" marker-end="url(#fa)"/><rect x="288" y="10" width="118" height="40" rx="6" fill="#fdf3e1" stroke="#e0a020"/><text x="347" y="35" text-anchor="middle">Uploading %</text><line x1="408" y1="30" x2="426" y2="30" stroke="#888" marker-end="url(#fa)"/><rect x="432" y="10" width="118" height="40" rx="6" fill="#fdf3e1" stroke="#e0a020"/><text x="491" y="35" text-anchor="middle">Checking…</text><line x1="552" y1="30" x2="570" y2="30" stroke="#888" marker-end="url(#fa)"/><rect x="576" y="10" width="118" height="40" rx="6" fill="#e0a020" stroke="#e0a020"/><text x="635" y="35" text-anchor="middle">Restart, reload</text><text x="490" y="78" text-anchor="middle" fill="#c33" font-size="12">wrong or damaged file: refused, board runs on</text><line x1="491" y1="52" x2="491" y2="64" stroke="#c33"/></svg>
+<table>
+<tr><td>Firmware file</td><td>Choose the <span class="k">.bin</span>. The line below shows its build date and the one running now.</td></tr>
+<tr><td>Install and restart</td><td>Click twice. Uploads (about 10–30 s; the lights hold their last picture), checks, then restarts. The page reloads by itself.</td></tr>
+<tr><td>Refused</td><td>Not a firmware, not beamLED's, or damaged: the board says why and runs on unchanged.</td></tr>
+</table>
+<div class="ex"><b class="t">Example: update a board</b>
+<ol><li>Save or revert any preset marked •. Download settings and presets (a copy, just in case).</li><li>Firmware: choose the new <span class="k">.bin</span>, check its build date.</li><li>Install and restart, twice. Wait for the page to come back.</li><li>Status: the build date is the new one.</li></ol></div>
+</section>
+
+<section>
+<h2>14. Status and the button</h2>
+<div class="two">
+<figure><img src="img/17-status.png" alt="Status"></figure>
+<div>
+<table>
+<tr><td>Frames</td><td>Frames per second (target 40) and draw time (budget 25 ms).</td></tr>
+<tr><td>Temperature</td><td>Chip temperature, uncalibrated: compare a board only with itself.</td></tr>
+<tr><td>Running</td><td>Time since start and why it started. Brown-out, watchdog or crash mean trouble.</td></tr>
+<tr><td>Restart</td><td>Click twice. Lights out for a few seconds.</td></tr>
+</table>
+</div>
+</div>
+
+<h3>The button on the board</h3>
+<table>
+<tr><th>Press</th><th>Does</th></tr>
+<tr><td>Short</td><td>Next preset (lights on if off). Ends Auto.</td></tr>
+<tr><td>Double</td><td>Auto on (and lights on).</td></tr>
+<tr><td>Long (0.7 s)</td><td>Lights on / off.</td></tr>
+<tr><td>Held at power-up</td><td>Config mode (hotspot).</td></tr>
+</table>
+<p>The board remembers the last preset picked by hand through a power cut.</p>
+</section>
+
+<section>
+<h2>15. Examples</h2>
+
+<div class="ex"><b class="t">Make a new look from an existing one</b>
+<ol><li>Play the preset closest to what you want. + Add.</li><li>Rename it. Change palette and sliders; watch the preview.</li><li>Save.</li></ol></div>
+
+<div class="ex"><b class="t">A look that pulses with the beat</b>
+<ol><li>Beat pulse → 0.5: full on each beat, dipping between, strongest on the bar.</li><li>Save.</li></ol></div>
+
+<div class="ex"><b class="t">Colours that follow the kick drum</b>
+<ol><li>Music in enabled and receiving.</li><li>On a Gradient preset, under Colour offset: ♪ → Kick.</li><li>Drag the ▲ marks to set how far it moves. Save.</li></ol></div>
+
+<div class="ex"><b class="t">Your own strobe pattern</b>
+<ol><li>Play Strobe (or Police). + Add.</li><li>Timing Beats, Beats per pattern 4.</li><li>Clear pattern, then click steps: Top on beats 1 and 3, Bottom on beats 2 and 4.</li><li>Colour 0 for white flashes. Save.</li></ol></div>
+
+<div class="ex"><b class="t">Let the music run the show</b>
+<ol><li>Music in enabled, Pick looks enabled.</li><li>Give the presets you want used a Character (Calm, Flowing, Beat, Build). Save each.</li><li>Clear the Character of presets the music must not use.</li></ol></div>
+
+<div class="ex"><b class="t">Start over with the factory looks</b>
+<ol><li>Download presets (to keep your own).</li><li>Factory presets: type <span class="k">reset</span>, click Reset.</li></ol></div>
+</section>
+
+</body>
+</html>
