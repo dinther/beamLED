@@ -111,7 +111,7 @@ int musicPick(int current) {
     if (key == lastKey) return -1;  // a new pick only on a new character or a new phrase
     lastKey = key;
     const uint8_t c = musicCharacter();
-    // The presets (In Auto) with that character; none: the nearest character that has some
+    // The presets with that character; none: the nearest character that has some
     static const uint8_t NEAR[][3] = {
         {MUSIC_CHAR_CALM, MUSIC_CHAR_FLOWING, MUSIC_CHAR_BEAT},
         {MUSIC_CHAR_FLOWING, MUSIC_CHAR_CALM, MUSIC_CHAR_BEAT},
@@ -123,7 +123,7 @@ int musicPick(int current) {
         if (row[0] != c) continue;
         for (uint8_t want : row) {
             for (int i = 0; i < presetCount; i++)
-                if (presetInAuto(i) && (presetCharacter(i) & want)) cand[n++] = i;
+                if (presetCharacter(i) & want) cand[n++] = i;
             if (n) break;
         }
     }

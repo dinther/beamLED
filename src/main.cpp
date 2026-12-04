@@ -309,8 +309,9 @@ static void renderFrame(float dt) {
     int pk = paletteLock >= 0 && paletteLock < paletteCount ? paletteLock : p.palette;
     // The director's vibe (a position on the mood ring): the preset's palette when its stretch
     // covers it, else one whose stretch does (chosen alike on every box), else the nearest; the
-    // palette lock set by hand wins. Only for presets In Auto: the others keep their own colours
-    if (paletteLock < 0 && presetInAuto(settings.current)) pk = musicVibePalette(pk, paletteVibes, paletteCount);
+    // palette lock set by hand wins. Only for presets the music may pick (a character set): the
+    // others keep their own colours
+    if (paletteLock < 0 && presetCharacter(settings.current)) pk = musicVibePalette(pk, paletteVibes, paletteCount);
     musicPlayingPalette = pk;
     const Palette& pal = palettes[pk < paletteCount ? pk : 0];
     // The palette tables are rebuilt only when the palette changes

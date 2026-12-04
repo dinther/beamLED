@@ -1332,26 +1332,6 @@ static const char* const ROLES[] = {
 };
 static_assert(sizeof(ROLES) / sizeof(ROLES[0]) == sizeof(EFFECTS) / sizeof(EFFECTS[0]), "a role line per effect");
 
-// Each effect's character, for the music's choice of look (CHAR_* bits; an effect may have more
-// than one). A first guess, to be checked in Beam.
-static const uint8_t CHARACTERS[] = {
-    CHAR_FLOWING,              // Rolling bars
-    CHAR_FLOWING,              // Searchlights
-    CHAR_BEAT,                 // Lighthouse
-    CHAR_CALM,                 // Clouds
-    CHAR_CALM,                 // Sparkle
-    CHAR_BEAT,                 // Sweeps
-    CHAR_FLOWING,              // Plaid
-    CHAR_BEAT,                 // Rings
-    CHAR_HIT | CHAR_BEAT,      // Drops
-    CHAR_CALM,                 // Gradient
-    CHAR_BUILD,                // Shapes
-    CHAR_HIT,                  // Strobe
-    CHAR_BUILD | CHAR_BEAT,    // Tunnel
-    CHAR_BEAT,                 // Chain
-};
-static_assert(sizeof(CHARACTERS) == sizeof(EFFECTS) / sizeof(EFFECTS[0]), "a character per effect");
-uint8_t effectsCharacter(int e) { return e >= 0 && e < NUM_EFFECTS ? CHARACTERS[e] : 0; }
 
 const char* effectsRoles(int e) { return e >= 0 && e < NUM_EFFECTS ? ROLES[e] : ""; }
 

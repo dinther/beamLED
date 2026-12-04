@@ -175,7 +175,7 @@ static void presetJson(JsonObject o, int i, const PresetBody& b) {
     o["beatsExp"] = b.sync.beatsExp;
     o["reverse"] = b.sync.reverse != 0;
     o["pulse"] = b.sync.pulse;
-    o["character"] = b.sync.unusedSparkleColour & 0x80 ? b.sync.unusedSparkleColour & 0x1F : 0;  // its own characters (CHAR_* bits); 0: the effect's
+    o["character"] = b.sync.unusedSparkleColour & 0x80 ? b.sync.unusedSparkleColour & 0x1F : 0;  // what the music may pick it for (CHAR_* bits); 0: never
     o["follow"] = p.unusedSparkle < 0 ? constrain(-p.unusedSparkle - 1.f, 0.f, 3.f) : 1.f;  // how far the music may move its sliders, 0..3
     o["effect"] = p.effect;
     o["palette"] = p.palette;
@@ -425,8 +425,6 @@ static uint32_t effectsVersion() {
     for (int i = 0; i < NUM_EFFECTS; i++) {
         const EffectDef& e = EFFECTS[i];
         str(e.name); str(e.cycle); str(e.help); str(effectsRoles(i));
-        const uint8_t ch = effectsCharacter(i);
-        add(&ch, 1);
         add(&e.n, 1); add(&e.speedParam, 1); add(&e.ownSparkle, 1);
         for (int j = 0; j < e.n; j++) {
             const ParamDef& p = e.params[j];
@@ -449,7 +447,6 @@ static void effectsTail(ChunkOut& out) {
         o["speedParam"] = EFFECTS[i].speedParam;
         if (EFFECTS[i].steps) o["steps"] = true;  // plays the preset's step pattern
         o["help"] = EFFECTS[i].help;
-        o["character"] = effectsCharacter(i);  // what the music picks it for (CHAR_* bits)
         const char* roles = effectsRoles(i);   // what the music does to each slider (a letter each)
         JsonArray ps = o["params"].to<JsonArray>();
         for (int j = 0; j < EFFECTS[i].n; j++) {
@@ -1099,7 +1096,7 @@ static void presetFromJson(JsonObject q, PresetBody& b, int npal, bool oldOrder,
     sy.beatsExp = constrain(q["beatsExp"] | 2, 0, 6);
     sy.reverse = (q["reverse"] | false) ? 1 : 0;
     sy.pulse = constrain(q["pulse"] | 0.f, 0.f, 1.f);
-    bodySetCharacter(b, (uint8_t)(q["character"] | 0));  // missing in older files: the effect's
+    bodySetCharacter(b, (uint8_t)(q["character"] | 0));  // missing in older files: none
     bodySetFollow(b, q["follow"] | 1.f);
     JsonArray ms = q["motions"].as<JsonArray>();
     for (int m = 0; m < MOTIONS; m++) {

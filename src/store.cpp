@@ -571,15 +571,11 @@ void storeEnsureOne() {
 
 // ---- Character and follow
 
-uint8_t presetCharacterOwn(int i) {
+uint8_t presetCharacter(int i) {
     if (i < 0 || i >= presetCount) return 0;
     const Slot* s = findSlot(i);
     const uint8_t v = s ? s->live.sync.unusedSparkleColour : info[i].character;
     return v & 0x80 ? v & 0x1F : 0;
-}
-uint8_t presetCharacter(int i) {
-    const uint8_t own = presetCharacterOwn(i);
-    return own ? own : (i >= 0 && i < presetCount ? effectsCharacter(presetEffectOf(i)) : 0);
 }
 void presetSetCharacter(int i, uint8_t bits) {
     if (i < 0 || i >= presetCount) return;

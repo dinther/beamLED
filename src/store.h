@@ -180,13 +180,12 @@ extern int8_t paletteLock;
 bool presetInAuto(int i);
 void presetSetInAuto(int i, bool on);  // a setting, saved at once (not a preset edit)
 uint8_t presetOriginOf(int i);  // 0 = the user's own, k + 1 = factory preset k
-// The music's view of a preset. Its characters (CHAR_* bits): its own when set, else its effect's;
+// The music's view of a preset. Its characters (MUSIC_CHAR_* bits; none: the music never picks it);
 // kept in PresetSync's old sparkle-colour byte with bit 7 marking "set" (old values never had it).
 // How far the music may move its sliders, 0..3 (1 = as the Music in setting says): kept in Preset's
 // old sparkle amount as -(1 + follow) (old values were 0..1, so "not set" = 1).
-uint8_t presetCharacter(int i);     // the one that counts
-uint8_t presetCharacterOwn(int i);  // 0: the effect's
-void presetSetCharacter(int i, uint8_t bits);  // 0: back to the effect's
+uint8_t presetCharacter(int i);
+void presetSetCharacter(int i, uint8_t bits);
 float presetFollow(int i);
 void presetSetFollow(int i, float f);
 
