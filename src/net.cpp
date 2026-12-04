@@ -268,6 +268,7 @@ static void startHotspot() {
 // ---------------------------------------------------------------- status
 
 bool netOtaActive() { return otaActive; }
+void netSetOtaActive(bool on) { otaActive = on; }
 
 bool netCanSend() { return linkUp && gotIp; }
 

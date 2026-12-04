@@ -33,6 +33,7 @@ bool netConfigMode();
 void netLoop();
 
 bool netOtaActive();        // a firmware update is running
+void netSetOtaActive(bool on);  // one from the page (the render loop waits meanwhile)
 bool netCanSend();          // an interface with an address is up
 bool netServing();          // that, or the hotspot: the web server can start
 bool netCanSendTo(IPAddress to);  // Art-Net to `to` goes out over the cable (never WiFi)

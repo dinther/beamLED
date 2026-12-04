@@ -1687,11 +1687,68 @@ esp_err_t webRedirect(httpd_req_t* req) {
     return httpd_resp_send(req, nullptr, 0);
 }
 
+// A new firmware from the page (Config > Firmware): the file's bytes as the request body, written
+// to the other app slot as they come (no engine lock: the render loop waits, the lights hold their
+// last picture). The board starts it once it is whole, checked and marked as beamLED's.
+// In every build, with its build time after it (the page shows that); a file without it is refused.
+static const char FIRMWARE_MARK[] = "beamLED firmware image, built " __DATE__ " " __TIME__;
+static constexpr size_t FIRMWARE_MARK_LEN = sizeof("beamLED firmware image, built ") - 1;
+static esp_err_t firmwareUpload(httpd_req_t* req) {
+    auto answer = [req](const char* status, const char* text) {
+        httpd_resp_set_status(req, status);
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, text, HTTPD_RESP_USE_STRLEN);
+    };
+    const size_t len = req->content_len;
+    const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+    if (!part) return answer("500 Internal Server Error", "no room for an update on this board");
+    if (len < 65536) return answer("400 Bad Request", "not a firmware file");
+    if (len > part->size) return answer("400 Bad Request", "the file is larger than this board's firmware slot");
+    uint8_t* buf = (uint8_t*)malloc(4096);
+    if (!buf) return answer("500 Internal Server Error", "out of memory");
+    netSetOtaActive(true);
+    esp_ota_handle_t h = 0;
+    esp_err_t e = esp_ota_begin(part, len, &h);  // erases what the file needs
+    const char* why = e == ESP_OK ? nullptr : "the flash could not be prepared";
+    size_t got = 0, markAt = 0;
+    bool marked = false;
+    while (!why && got < len) {
+        const int n = httpd_req_recv(req, (char*)buf, min(len - got, (size_t)4096));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n <= 0) { why = "the upload broke off"; break; }
+        if (got == 0 && buf[0] != 0xE9) { why = "not a firmware file"; break; }
+        for (int i = 0; i < n && !marked; i++) {  // the mark, also across pieces (its first letter is unique in it)
+            if (buf[i] == (uint8_t)FIRMWARE_MARK[markAt]) marked = ++markAt == FIRMWARE_MARK_LEN;
+            else markAt = buf[i] == (uint8_t)FIRMWARE_MARK[0] ? 1 : 0;
+        }
+        if (esp_ota_write(h, buf, n) != ESP_OK) { why = "writing the flash failed"; break; }
+        got += n;
+    }
+    free(buf);
+    if (!why && !marked) why = "not a beamLED firmware";
+    if (!why && esp_ota_end(h) != ESP_OK) why = "the file is damaged (check failed)";  // ends h either way
+    else if (why && e == ESP_OK) esp_ota_abort(h);
+    if (!why && esp_ota_set_boot_partition(part) != ESP_OK) why = "could not switch to the new firmware";
+    if (why) {
+        netSetOtaActive(false);
+        Serial.printf("Firmware upload refused: %s\n", why);
+        return answer("400 Bad Request", why);
+    }
+    Serial.printf("Firmware installed (%u bytes), restarting\n", (unsigned)len);
+    restartRequested = true;
+    restartAt = millis();
+    return answer("200 OK", "installed");
+}
+
 // /api/...: false when there is no such address (the caller answers)
 bool webApi(httpd_req_t* req, esp_err_t& result) {
     char path[48];
     strlcpy(path, req->uri, sizeof(path));
     if (char* q = strchr(path, '?')) *q = 0;
+    if (!strcmp(path, "/api/firmware") && req->method == HTTP_POST) {
+        result = firmwareUpload(req);
+        return true;
+    }
     const Route* route = nullptr;
     for (const Route& r : ROUTES)
         if (!strcmp(path, r.path) && (r.method < 0 || r.method == (int)req->method)) route = &r;

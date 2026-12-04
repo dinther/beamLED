@@ -1662,7 +1662,9 @@ const H = {
   loadSettings: 'Output, Link, Music in, layout and network from the file; presets stay. Restarts. Tap twice.',
   factoryReset: 'Presets and palettes as built in, deleted ones back. Your own are deleted: download them first to keep them.',
   tabShow: 'What plays: preview, brightness, presets, palettes.',
-  tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file, presets file.',
+  tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file, presets file, firmware.',
+  firmware: 'Installs a new beamLED firmware from a .bin file. Settings and presets stay. The lights hold their last picture while it uploads (about half a minute), then the board restarts.',
+  install: 'Uploads and installs the file, then restarts. Tap twice.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
   nx: 'LEDs per row.',
   ny: 'Rows.',
@@ -1850,6 +1852,9 @@ function draw() {
 
     app.append(heading('Presets file', H.presetsFile));
     app.append(presetsFileCard());
+
+    app.append(heading('Firmware', H.firmware));
+    app.append(firmwareCard());
   }
 
   app.append(...statusSection([['frames', 'Frames'], ['temp', 'Temperature'], ['up', 'Running'], ['net', 'Network'],
@@ -1996,6 +2001,57 @@ async function download(url, what, msg) {
     msg.textContent = 'Saved.';
   } catch (e) { msg.textContent = 'Could not download: ' + e.message; }
 }
+// Firmware: a .bin file uploaded whole; the board checks it, installs it and restarts (the page
+// then reloads itself, as for any new firmware)
+function firmwareCard() {
+  const msg = h('div', {className: 'hint'});
+  const file = h('input', {type: 'file', accept: '.bin,application/octet-stream'});
+  const label = 'Install and restart';
+  const go = button(label, H.install);
+  off(go, 'no file chosen.');
+  let data = null, armed = 0;
+  // What a file says about itself: the app description after the image header (ESP-IDF layout)
+  const info = buf => {
+    const u = new Uint8Array(buf), text = (o, n) => new TextDecoder().decode(u.subarray(o, o + n)).replace(/\0.*$/s, '');
+    if (u.length < 65536 || u[0] != 0xE9 || new DataView(buf).getUint32(32, true) != 0xABCD5432) throw new Error('not a firmware file');
+    // The board's mark with its build time (split here, so this page's own text isn't taken for it)
+    const mark = new TextEncoder().encode('beamLED firmware' + ' image, built ');
+    let at = -1;
+    for (let i = 0; at < 0 && i <= u.length - mark.length; i++)
+      if (u[i] == mark[0] && mark.every((c, j) => u[i + j] == c)) at = i + mark.length;
+    if (at < 0) throw new Error('not a beamLED firmware');
+    return 'Built ' + text(at, 24) + ', ' + Math.round(u.length / 1024) + ' KB.';
+  };
+  file.onchange = async () => {
+    data = null; go.textContent = label; go.className = ''; off(go, 'no file chosen.');
+    const f = file.files && file.files[0];
+    if (!f) { msg.textContent = ''; return; }
+    try { const b = await f.arrayBuffer(); msg.textContent = info(b) + ' Running now: built ' + S.build + '.'; data = b; on(go); }
+    catch (e) { msg.textContent = 'Can’t use this file: ' + e.message; off(go, 'unusable file.'); }
+  };
+  go.onclick = () => {
+    if (!data) return;
+    if (Date.now() - armed > 3000) {
+      armed = Date.now(); go.textContent = 'Install now?'; go.className = 'warn';
+      setTimeout(() => { if (armed && Date.now() - armed >= 3000) { go.textContent = label; go.className = ''; } }, 3100);
+      return;
+    }
+    armed = 0; go.disabled = true; go.className = '';
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/firmware');
+    x.upload.onprogress = e => { if (e.lengthComputable) go.textContent = e.loaded < e.total ? 'Uploading ' + Math.round(e.loaded / e.total * 100) + '%' : 'Checking…'; };
+    x.onload = () => {
+      if (x.status == 200) { go.textContent = 'Installed'; msg.textContent = 'Installed. The board restarts; this page reloads by itself.'; return; }
+      msg.textContent = 'Not installed: ' + (x.responseText || x.status) + '. The board runs on as before.';
+      go.disabled = false; go.textContent = label;
+    };
+    x.onerror = () => { msg.textContent = 'Not installed: the connection broke off. The board runs on as before.'; go.disabled = false; go.textContent = label; };
+    go.textContent = 'Uploading…';
+    x.send(data);
+  };
+  return h('div', {className: 'card'}, field('Firmware file', file), h('div', {className: 'btns'}, go), msg);
+}
+
 // A file input and a load button that asks first (tap twice); check(d) gives the summary or throws
 function loadRow(label, help, check, go, msg) {
   const file = h('input', {type: 'file', accept: '.json,application/json'});
@@ -2013,7 +2069,7 @@ function loadRow(label, help, check, go, msg) {
     if (!data) return;
     if (Date.now() - armed > 3000) {
       armed = Date.now(); load.textContent = 'Load now?'; load.className = 'warn';
-      setTimeout(() => { if (Date.now() - armed >= 3000) { load.textContent = label; load.className = ''; } }, 3100);
+      setTimeout(() => { if (armed && Date.now() - armed >= 3000) { load.textContent = label; load.className = ''; } }, 3100);
       return;
     }
     armed = 0;
