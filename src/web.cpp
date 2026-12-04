@@ -1232,7 +1232,8 @@ static const char CLUB_PALETTES[] = R"json([
 {"name":"Acid","colors":["#40ff00","#8000ff"],"vibe":[96,128]},
 {"name":"Strobe red","colors":["#ff0000","#ffffff"],"vibe":[128,128]},
 {"name":"Gold rush","colors":["#ffa800","#ffffff"],"vibe":[32,64]},
-{"name":"Laser show","colors":["#ff0000","#00ff00","#0000ff"],"vibe":[64,96]}])json";
+{"name":"Laser show","colors":["#ff0000","#00ff00","#0000ff"],"vibe":[64,96]},
+{"name":"Police","colors":["#ff0000","#ffffff","#0000ff"],"vibe":0}])json";
 
 // The factory palettes (the file's, then the club colours) parsed, and the file's head; the
 // presets only counted (they are read one at a time: FactoryPresets). Factory palette k and preset
