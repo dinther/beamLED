@@ -411,12 +411,17 @@ function drawKept() {
 // The settings from the board. When it can't be reached (restarting, network) this says so and
 // tries again every 2 s, instead of leaving the page stuck.
 const getJson = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ': ' + r.status); return r.json(); };
+let pageBuild = null;  // the firmware this page came with
 let loading = null;  // one load at a time: a second ask waits for the one under way
 function load() { return loading || (loading = loadOnce().finally(() => { loading = null; })); }
 async function loadOnce() {
   for (;;) {
     try {
       const st = await getJson('/api/state');
+      // The board runs another firmware than when this page came: its page may differ, take it
+      const fw = st.firmware || st.build;
+      if (pageBuild && fw && fw != pageBuild) { location.reload(); return new Promise(() => {}); }
+      pageBuild = fw;
       // The effects (names, ranges, help): cached by the browser under the table's fingerprint
       st.effects = await getJson('/api/effects?v=' + encodeURIComponent(st.effectsVersion || st.build));
       if (BOX.loadExtra) await BOX.loadExtra(st);

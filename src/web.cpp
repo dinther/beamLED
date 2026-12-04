@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <esp_http_server.h>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -403,6 +404,14 @@ String webStatusJson() {
 
 static const char BUILD[] = __DATE__ " " __TIME__;
 
+// The firmware's own fingerprint (its ELF's SHA-256, first 16 hex digits): differs with every
+// build, so an open page knows to fetch the new firmware's page
+static const char* firmwareId() {
+    static char id[17] = "";
+    if (!id[0]) esp_ota_get_app_elf_sha256(id, sizeof(id));
+    return id;
+}
+
 // A fingerprint of the effect table (names, sliders, ranges, help): the page caches /api/effects
 // under it. BUILD alone isn't enough: it only changes when this file is compiled.
 static uint32_t effectsVersion() {
@@ -534,6 +543,7 @@ static void handleState() {
     }
     lay["measuredRows"] = cfg::CEILING_ROWS;
     d["build"] = BUILD;
+    d["firmware"] = firmwareId();
     d["effectsVersion"] = effectsVersion();  // the page gets /api/effects?v=<this>, cached
     d["maxPresets"] = MAX_PRESETS;
     JsonObject au = d["auto"].to<JsonObject>();
@@ -1680,6 +1690,7 @@ static const char* statusLine(int code) {
 // The page itself, for a browser asking for /
 esp_err_t webPage(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");  // a new firmware's page at once
     return httpd_resp_send(req, WEB_PAGE, strlen_P(WEB_PAGE));
 }
 
