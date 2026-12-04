@@ -100,7 +100,7 @@ const H = {
   autoEvery: 'How often Auto changes preset: seconds, or bars on the beat grid.',
   autoOrder: 'In order, or Shuffle (random, never the same twice in a row).',
   inAuto: 'Auto plays this preset. Saved at once.',
-  presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). Up to 32. • = unsaved changes.',
+  presets: 'Click to play. The button steps through them in this order (short: next, double: Auto on, long: on/off). • = unsaved changes.',
   play: 'Play this preset (with the Switch fade).',
   switchFade: 'Changing preset: fade out, then in, over this many beats in all. 0: cut.',
   add: 'New preset at the end: a copy of the one playing.',
@@ -180,7 +180,7 @@ const H = {
   presetsFile: 'Presets, palettes, Auto and Sparkle. Never layout, output or network.',
   loadPresets: 'Replaces the presets and palettes with the file’s. Tap twice.',
   loadSettings: 'Output, Link, Music in, layout and network from the file; presets stay. Restarts. Tap twice.',
-  factoryReset: 'Factory presets and palettes back as built in, deleted ones too. Your own stay.',
+  factoryReset: 'Presets and palettes as built in, deleted ones back. Your own are deleted: download them first to keep them.',
   tabShow: 'What plays: preview, brightness, presets, palettes.',
   tabConfig: 'Setting the box up: output, tempo, Music in, OSC, layout, network, settings file, presets file.',
   osc: 'OSCQuery at beamled.local:80, OSC in on port 8000. The live controls plus slider1…slider8 (the playing preset’s sliders, 0–1).',
@@ -588,6 +588,10 @@ function presetsFileCard() {
   const word = h('input', {type: 'text', placeholder: 'type reset', autocomplete: 'off', spellcheck: false});
   const rs = button('Reset', H.factoryReset);
   const typed = () => word.value.trim().toLowerCase() == 'reset';
+  // What a reset deletes: the presets and palettes that aren't factory ones
+  const ownPre = S.presets.filter(q => q.factory == null).length, ownPal = S.palettes.filter(q => q.factory == null).length;
+  const plural = (n, w) => n + ' ' + w + (n == 1 ? '' : 's');
+  const loses = ownPre || ownPal ? 'Deletes your own ' + [ownPre && plural(ownPre, 'preset'), ownPal && plural(ownPal, 'palette')].filter(Boolean).join(' and ') + '.' : '';
   const check = () => { if (typed()) { on(rs); rs.className = 'warn'; } else { off(rs, 'type reset first.'); rs.className = ''; } };
   word.oninput = check;
   check();
@@ -598,7 +602,8 @@ function presetsFileCard() {
     catch (e) { msg.textContent = 'Not reset: ' + e.message; rs.disabled = false; rs.textContent = 'Reset'; }
   };
   return h('div', {className: 'card'}, h('div', {className: 'btns'}, dl), ...rows,
-    tip(h('div', {className: 'row'}, h('label', {textContent: 'Factory presets'}), word, rs), H.factoryReset), msg);
+    tip(h('div', {className: 'row'}, h('label', {textContent: 'Factory presets'}), word, rs), H.factoryReset),
+    ...(loses ? [h('div', {className: 'hint lose', textContent: loses + ' Download them first to keep them.'})] : []), msg);
 }
 
 function networkCard() {

@@ -36,4 +36,4 @@ select,input[type=text],input[type=password],input[type=number]{flex:1;min-width
 .seq .st.q{background:#3a3a3a}
 .seq .st.on{background:var(--acc)}
 .na .st,.seq .st.na{pointer-events:none}
-
+.hint.lose{color:var(--warn)}

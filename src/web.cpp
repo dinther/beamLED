@@ -1381,38 +1381,6 @@ bool webLoadFactory(bool withLooks, bool settingsFound) {
     return true;
 }
 
-// Reset factory presets: every factory palette and preset as built in (changed ones back, deleted
-// ones at the end again); the user's own stay. Saved at once. False when the flash refused some.
-static bool factoryReset(Factory& fa) {
-    const uint32_t fails = storeSaveFails();
-    for (int j = 0; j < paletteCount; j++)
-        if (paletteOrigin[j] && paletteOrigin[j] <= fa.palettes())
-            paletteFromJson(fa.palette(paletteOrigin[j] - 1), palettes[j], paletteVibes[j]);
-    paletteAddFactory(fa);
-    PresetBody* b = (PresetBody*)malloc(sizeof(PresetBody));
-    if (!b) return false;
-    FactoryPresets fp;
-    for (int k = 0; k < fa.presetsN(); k++) {  // factory preset k: where it is, else at the end
-        JsonDocument q;
-        if (!fp.next(q)) break;
-        presetFromFactory(fa, q.as<JsonObject>(), *b);
-        const bool inAuto = q["auto"] | true;
-        int at = -1;
-        for (int i = 0; i < presetCount && at < 0; i++)
-            if (presetOriginOf(i) == k + 1) at = i;
-        if (at >= 0) {
-            presetReplace(at, *b);
-            presetSetInAuto(at, inAuto);
-        } else if (presetCount < MAX_PRESETS) {
-            presetAppend(*b, k + 1, inAuto);
-        }
-    }
-    free(b);
-    engineResetEffect();
-    storeSaveNow();
-    return storeSaveFails() == fails;
-}
-
 // The presets file: palettes, presets and the looks around them (which preset plays, Auto,
 // Sparkle, effect and sparkle brightness). Never output, layout or network: loading someone's
 // presets leaves the ceiling as it is.
@@ -1439,7 +1407,7 @@ static void handlePresetsFileGet() {
 // Loading a presets file, one item per request (any size, little memory): {begin: head},
 // {palette: ...} each, {preset: ...} each, {end: true}. The presets are written aside as they come
 // and replace the board's only at the end; {abort: true} (or a broken file) drops them.
-// {reset: "reset"}: Reset factory presets.
+// {reset: "reset"}: Reset factory presets (the user's own are deleted).
 static struct {
     bool on = false;
     int pal = 0, pre = 0, order = 4;
@@ -1470,12 +1438,17 @@ static void handlePresetsFile() {
         incomingEnd();
         reply(400, "text/plain", why + " (the presets are as they were)");
     };
-    if (d["reset"] == "reset") {  // typed by hand on the page
-        Factory fa;
-        if (!fa.ok) { reply(500, "text/plain", "no factory presets in this firmware"); return; }
-        const bool all = factoryReset(fa);
+    if (d["reset"] == "reset") {  // typed by hand on the page: the factory presets and palettes alone
+        presetsStageAbort();
+        incomingEnd();
+        if (!webLoadFactory(false, true)) { reply(500, "text/plain", "not reset (the presets are as they were)"); return; }
+        {  // nothing half-way to an old preset number; on or off as it was
+            const bool on = engineOn();
+            engineSelect(settings.current);
+            engineSetOn(on);
+        }
+        engineResetEffect();
         webChanged();
-        if (!all) { reply(500, "text/plain", "reset, but the flash is too full to save it all"); return; }
         handleState();
         return;
     }
@@ -1521,6 +1494,8 @@ static void handlePresetsFile() {
         const int k = incoming.pal++;
         paletteFromJson(q, incoming.pals[k], incoming.vib[k]);
         int f = q["factory"] | -1;
+        if (f >= 64 || (f >= 0 && incoming.usedPal >> f & 1)) f = -1;  // each factory palette once: a second is the user's own
+        if (f >= 0) incoming.usedPal |= 1ull << f;
         for (int x = 0; f < 0 && x < incoming.nFacPal; x++)
             if (!(incoming.usedPal >> x & 1) && !strcmp(incoming.facPal[x], incoming.pals[k].name)) f = x, incoming.usedPal |= 1ull << x;
         incoming.org[k] = f >= 0 && f < 255 ? f + 1 : 0;
@@ -1535,6 +1510,8 @@ static void handlePresetsFile() {
         const int o = incoming.order;
         presetFromJson(q, *b, incoming.pal, o < 2, o < 3, o < 4);
         int f = q["factory"] | -1;
+        if (f >= MAX_PRESETS || (f >= 0 && incoming.usedPre[f / 8] >> (f % 8) & 1)) f = -1;  // each factory preset once
+        if (f >= 0) incoming.usedPre[f / 8] |= 1 << (f % 8);
         for (int x = 0; f < 0 && x < incoming.nFacPre; x++)
             if (!(incoming.usedPre[x / 8] >> (x % 8) & 1) && !strcmp(incoming.facPre[x], b->p.name)) f = x, incoming.usedPre[x / 8] |= 1 << (x % 8);
         const bool ok = presetsStageAdd(*b, f >= 0 && f < 255 ? f + 1 : 0, q["auto"] | true);
