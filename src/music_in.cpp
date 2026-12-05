@@ -118,7 +118,8 @@ int musicPick(int current) {
         {MUSIC_CHAR_BEAT, MUSIC_CHAR_FLOWING, MUSIC_CHAR_BUILD},
         {MUSIC_CHAR_BUILD, MUSIC_CHAR_BEAT, MUSIC_CHAR_FLOWING},
     };
-    int cand[MAX_PRESETS], n = 0;
+    uint8_t cand[MAX_PRESETS];
+    int n = 0;
     for (const auto& row : NEAR) {
         if (row[0] != c) continue;
         for (uint8_t want : row) {

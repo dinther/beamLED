@@ -9,8 +9,8 @@
 
 // Presets live in flash, one key each; RAM holds a small index of all of them and the most recently
 // used ones whole (the cache). Palettes are small: all in RAM.
-constexpr int MAX_PRESETS = 128;  // presets can be added up to this many
-constexpr int MAX_PALETTES = 64;  // palettes can be added up to this many
+constexpr int MAX_PRESETS = 256;  // presets can be added up to this many (settings.current is a byte)
+constexpr int MAX_PALETTES = 128;  // palettes can be added up to this many (Preset.palette is a byte)
 constexpr int PRESET_CACHE = 12;  // presets held whole in RAM (the playing one and any with unsaved edits stay)
 
 struct Preset {

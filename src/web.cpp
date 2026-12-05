@@ -1416,7 +1416,7 @@ static struct {
     char (*facPal)[16] = nullptr;
     char (*facPre)[20] = nullptr;
     int nFacPal = 0, nFacPre = 0;
-    uint64_t usedPal = 0;
+    uint8_t usedPal[(MAX_PALETTES + 7) / 8];
     uint8_t usedPre[(MAX_PRESETS + 7) / 8];
     JsonDocument head;
 } incoming;
@@ -1479,7 +1479,7 @@ static void handlePresetsFile() {
                 }
             }
         }
-        incoming.usedPal = 0;
+        memset(incoming.usedPal, 0, sizeof(incoming.usedPal));
         memset(incoming.usedPre, 0, sizeof(incoming.usedPre));
         reply(200, "application/json", "{}");
         return;
@@ -1492,10 +1492,11 @@ static void handlePresetsFile() {
         const int k = incoming.pal++;
         paletteFromJson(q, incoming.pals[k], incoming.vib[k]);
         int f = q["factory"] | -1;
-        if (f >= 64 || (f >= 0 && incoming.usedPal >> f & 1)) f = -1;  // each factory palette once: a second is the user's own
-        if (f >= 0) incoming.usedPal |= 1ull << f;
+        uint8_t* used = incoming.usedPal;
+        if (f >= MAX_PALETTES || (f >= 0 && used[f / 8] >> (f % 8) & 1)) f = -1;  // each factory palette once: a second is the user's own
         for (int x = 0; f < 0 && x < incoming.nFacPal; x++)
-            if (!(incoming.usedPal >> x & 1) && !strcmp(incoming.facPal[x], incoming.pals[k].name)) f = x, incoming.usedPal |= 1ull << x;
+            if (!(used[x / 8] >> (x % 8) & 1) && !strcmp(incoming.facPal[x], incoming.pals[k].name)) f = x;
+        if (f >= 0) used[f / 8] |= 1 << (f % 8);
         incoming.org[k] = f >= 0 && f < 255 ? f + 1 : 0;
         reply(200, "application/json", "{}");
         return;

@@ -383,10 +383,16 @@ static int buildList(ListEntry* l) {
 // The list and the palettes, as far as they changed
 static void saveLists() {
     if (!info || !palettes) return;
-    ListEntry l[MAX_PRESETS];
+    ListEntry* l = (ListEntry*)malloc(MAX_PRESETS * sizeof(ListEntry));  // 1 KB: not on the web task's stack
+    if (!l) {
+        saveFails++;
+        saveFailKey = "plist";
+        return;
+    }
     const int n = buildList(l);
     looks.begin(LOOKS, false);
     bool wrote = putPart(looks, PART_LIST, "plist", l, n * sizeof(ListEntry));
+    free(l);
     wrote |= putPart(looks, PART_PALS, "pals", palettes, paletteCount * sizeof(Palette));
     wrote |= putPart(looks, PART_PVIBES, "pvibes", paletteVibes, paletteCount * sizeof(uint16_t));
     wrote |= putPart(looks, PART_LORIG, "lorig", paletteOrigin, paletteCount);

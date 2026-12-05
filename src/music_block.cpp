@@ -301,8 +301,9 @@ int musicVibePalette(int own, const uint16_t* st, int n) {
         const int g = musicVibeGap(st[k], v);
         if (g < best) best = g;
     }
-    int cand[64], nc = 0;
-    for (int k = 0; k < n && nc < 64; k++)
+    uint8_t cand[256];  // palette indices are bytes
+    int nc = 0;
+    for (int k = 0; k < n && nc < 256; k++)
         if (musicVibeGap(st[k], v) == best) cand[nc++] = k;
     return nc ? cand[musicChooseVibe(nc)] : own;
 }

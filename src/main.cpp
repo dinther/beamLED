@@ -132,7 +132,8 @@ float engineAutoLeft() { return autoLeft; }
 // The next preset for Auto: the next one in it, or a random other one (shuffle). -1: none to go to.
 static int autoPick() {
     const int cur = pending >= 0 ? pending : settings.current;
-    int in[MAX_PRESETS], n = 0;
+    uint8_t in[MAX_PRESETS];
+    int n = 0;
     for (int i = 0; i < presetCount; i++)
         if (presetInAuto(i) && i != cur) in[n++] = i;
     if (!n) return -1;
