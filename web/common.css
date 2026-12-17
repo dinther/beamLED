@@ -1,4 +1,4 @@
-/* ---- web/common.css: shared by beamLED and LaserBoks, byte for byte the same in both repos.
+/* ---- web/common.css: shared by beamLED and LaserNode, byte for byte the same in both repos.
    scripts/build_page.py puts it ahead of each box's own web/box.css. */
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif}

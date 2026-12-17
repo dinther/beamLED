@@ -24,7 +24,7 @@ static const uint32_t DHCP_PROBE_INTERVAL_MS = 15000;
 // Once someone may have configured against the fallback address, it must not move
 static const uint32_t DHCP_GRACE_MS = 120000;
 // Config mode (button held at power-on): everything as normal (Ethernet, Art-Net) plus the hotspot,
-// so a phone can set up a board whose only cable goes to the lights (as LaserBoks). Ableton Link
+// so a phone can set up a board whose only cable goes to the lights (as LaserNode). Ableton Link
 // stays off meanwhile. Otherwise WiFi never starts at all. (Once, the hotspot jammed while
 // Ethernet ran on this board: watch for it.)
 static bool configMode = false;

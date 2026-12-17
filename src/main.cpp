@@ -460,7 +460,7 @@ static void buildOutLut() {
 
 // ---------------------------------------------------------------- button
 
-// The button (button.h, the same as LaserBoks'): short press: Auto off, and next preset (or on).
+// The button (button.h, the same as LaserNode's): short press: Auto off, and next preset (or on).
 // Double press: Auto on (and the lights on). Long press: on/off
 static void buttonAutoOff() {
     if (!autoSettings.enabled) return;

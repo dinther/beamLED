@@ -1,4 +1,4 @@
-// ---- web/common.js: shared by beamLED and LaserBoks, byte for byte the same in both repos (like
+// ---- web/common.js: shared by beamLED and LaserNode, byte for byte the same in both repos (like
 // the music block core). scripts/build_page.py puts it ahead of each box's own web/box.js. A fix
 // here lands in both: make it in one repo and copy the file to the other.
 
@@ -108,7 +108,7 @@ function throttle(k, fn) {
 }
 
 // ---- A rate slider follows the preset's Timing: Time is seconds, Tempo and Beats are per beat.
-// Each box keeps one unit (the one in the slider's name: LaserBoks per beat, beamLED per second);
+// Each box keeps one unit (the one in the slider's name: LaserNode per beat, beamLED per second);
 // the page shows the other where the timing calls for it, counting a beat as 0.5 s (120 BPM), so
 // switching the timing keeps the look at 120 BPM. Read from the unit in brackets:
 //   beats/x  -> s/x (x0.5)    beats -> s (x0.5)    rounds/bar -> rounds/min (x30)    x/beat -> x/s (x2)   [per beat, shown in Time]
@@ -187,7 +187,7 @@ const palGrad = q => {
   });
   return 'linear-gradient(90deg,' + parts.join(',') + ')';
 };
-// The palette picker; a box may draw each palette its own way (BOX.palBg: LaserBoks, one round
+// The palette picker; a box may draw each palette its own way (BOX.palBg: LaserNode, one round
 // as the laser plays it)
 function paletteSelect(label, val, onch, help) {
   return gradSelect(label, () => S.palettes.map(q => ({name: q.name, bg: BOX.palBg ? BOX.palBg(q) : palGrad(q)})), val, onch, help);
@@ -825,7 +825,7 @@ function autoRow() {
   return h('div', {}, row, fade);
 }
 
-// ==== Palettes: the list, edited in place. LaserBoks' flat rows with small pills, beamLED's
+// ==== Palettes: the list, edited in place. LaserNode's flat rows with small pills, beamLED's
 // colour stops and midpoints. Palettes with a mode (how a round plays) and a vibe (what the music
 // picks them for) show those on a second row, with one round as it plays.
 const MODES_PAL = [['There & back', 'first to last, then back the same way'], ['Loop', 'first to last, the last blending back into the first'],

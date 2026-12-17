@@ -1,4 +1,4 @@
-// The push button (to GND, with the pin's pull-up), the same on every box (beamLED, LaserBoks;
+// The push button (to GND, with the pin's pull-up), the same on every box (beamLED, LaserNode;
 // this file is the same in both): the box says what each kind of press does.
 //   press:  a short press (it waits DOUBLE_MS to see whether a second one follows)
 //   twice:  a second short press within DOUBLE_MS of the first

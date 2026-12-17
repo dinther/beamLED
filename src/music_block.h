@@ -1,7 +1,7 @@
 // Music block: the Beatline director's music block over sACN (E1.31), as every box reads it.
 //
 // SHARED: this file and music_block.cpp are the same, byte for byte, in every box's firmware
-// (beamLED, LaserBoks, ...). Change them in one place and copy them over; nothing in them knows
+// (beamLED, LaserNode, ...). Change them in one place and copy them over; nothing in them knows
 // the box. What a box does with the music (its sliders, its looks) lives in its own files.
 //
 // The block, 17 channels from its start address (the design doc "Rekordbox export: what's in it
@@ -89,7 +89,7 @@ int musicVibePalette(int own, const uint16_t* sets, int n);
 // ring): the vibes inside it (the nearest one to its middle when none is)
 uint16_t musicVibeFromStretch(uint16_t stretch);
 // From the colour schemes before the ring (bit s: 1 Warm 2 Fire 3 Dusk 4 Cool 5 Ice 6 Nature
-// 7 White 8 Party) and LaserBoks' vibe tags (calm 1, flowing 2, beat 4, build 8, ambient 128):
+// 7 White 8 Party) and LaserNode's vibe tags (calm 1, flowing 2, beat 4, build 8, ambient 128):
 // the vibes they meant (all when none)
 uint16_t musicVibeFromOld(uint16_t schemes, uint8_t tags);
 uint16_t musicVibeByName(const char* name);  // a palette never given vibes: from its name
